@@ -9,9 +9,10 @@ const storageSrc = fs.readFileSync(__dirname + '/storage.js', 'utf8');
 // Stub copy.js constants that logic.js references at runtime
 const stubs = `
 const URG_WORDS = ['', 'Someday', 'Later', 'Soon', 'Now'];
+const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 `;
 
-const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, MODES, TIERS, DAY_MS, URG_HORIZON };')();
+const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
 const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS };')();
@@ -135,7 +136,7 @@ const sortSet = [
 const ids = arr => arr.map(t => t.id);
 assert('Balanced: Matter ↓',                         eq(ids(L.sortByMode(sortSet, 'balanced', now)), [1,3,4,5,2]));
 assert('Quick wins: Simplicity ↓, then Matter ↓',    eq(ids(L.sortByMode(sortSet, 'quick',    now)), [1,3,2,5,4]));
-assert('In the zone: Urgency ↓, Slip ↓, Matter ↓',   eq(ids(L.sortByMode(sortSet, 'zone',     now)), [1,5,3,4,2]));
+assert('Stay ahead: Urgency ↓, Slip ↓, Matter ↓',   eq(ids(L.sortByMode(sortSet, 'zone',     now)), [1,5,3,4,2]));
 assert('Focus time: Importance ↓, then Matter ↓',    eq(ids(L.sortByMode(sortSet, 'focus',    now)), [1,4,3,5,2]));
 assert('unknown / null mode → Balanced',             eq(ids(L.sortByMode(sortSet, null, now)), [1,3,4,5,2]) && eq(ids(L.sortByMode(sortSet, 'nope', now)), [1,3,4,5,2]));
 assert('does not mutate the input array',            eq(ids(sortSet), [2,5,4,1,3]));
@@ -183,15 +184,27 @@ assert('Someday → drifted; Soon again → back in the list', (() => {
 })());
 assert('does not mutate the task',            (() => { const t = makeTask({ u:2 }); L.rerateUrgency(t, 4, now); return t.u === 2; })());
 
-// ─── urgencyAgeLabel (badge / reason chip, §4.5) ────────────────────────────
+// ─── urgencyAgeLabel (slipping badge, §4.5) ─────────────────────────────────
 console.log('\nurgencyAgeLabel');
-assert('Soon 5d → "1d past Soon" (acceptance §11)',  L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(5)    }), now) === '1d past Soon');
-assert('Soon 4.5d → "today — rated Soon"',           L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(4.5)  }), now) === 'today — rated Soon');
-assert('Soon 10d → "6d past Soon"',                  L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(10)   }), now) === '6d past Soon');
-assert('Later 30d → "2w past Later"',                L.urgencyAgeLabel(makeTask({ u:2, urgencySetAt: ago(30)   }), now) === '2w past Later');
+assert('Soon 5d → "Still “Soon”?"',                 L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(5)    }), now) === 'Still “Soon”?');
+assert('Soon 4.5d → "Still “Soon”?" (just past)',   L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(4.5)  }), now) === 'Still “Soon”?');
+assert('Later 30d → "Still “Later”?" (no duration)', L.urgencyAgeLabel(makeTask({ u:2, urgencySetAt: ago(30)   }), now) === 'Still “Later”?');
+assert('Now 2d → "Still “Now”?"',                   L.urgencyAgeLabel(makeTask({ u:4, urgencySetAt: ago(2)    }), now) === 'Still “Now”?');
 assert('within horizon → null',                      L.urgencyAgeLabel(makeTask({ u:3, urgencySetAt: ago(2)    }), now) === null);
 assert('Someday → null',                             L.urgencyAgeLabel(makeTask({ u:1, urgencySetAt: ago(100)  }), now) === null);
 assert('counts from urgencySetAt, not createdAt',    L.urgencyAgeLabel(makeTask({ u:3, createdAt: ago(60), urgencySetAt: ago(1) }), now) === null);
+
+// ─── ratedAgoPhrase (rating age, on demand) ─────────────────────────────────
+console.log('\nratedAgoPhrase');
+const rap = d => L.ratedAgoPhrase(makeTask({ u:3, urgencySetAt: ago(d) }), now);
+assert('0.5d → "today"',            rap(0.5) === 'today');
+assert('1.5d → "yesterday"',        rap(1.5) === 'yesterday');
+assert('3.2d → "3 days ago"',       rap(3.2) === '3 days ago');
+assert('6.9d → "6 days ago"',       rap(6.9) === '6 days ago');
+assert('8d → "last week"',          rap(8)   === 'last week');
+assert('21d → "3 weeks ago"',       rap(21)  === '3 weeks ago');
+assert('45d → "over a month ago"',  rap(45)  === 'over a month ago');
+assert('falls back to createdAt',   L.ratedAgoPhrase(makeTask({ u:3, createdAt: ago(3), urgencySetAt: undefined }), now) === '3 days ago');
 
 // ─── storage.js: migrateTask / serializeTask ─────────────────────────────────
 console.log('\nstorage migration (v26)');

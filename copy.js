@@ -1,12 +1,12 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
-// v26.0 — Contexts. Strings follow spec §7 (claude/halo-contexts-v1-spec.md).
+// v26.1 — Contexts + mobile polish. Strings follow spec §7 (claude/halo-contexts-v1-spec.md).
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
 const URG_WORDS  = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SIM_WORDS  = ['', 'Heavy', 'Tricky', 'Manageable', 'Effortless'];
 const AXIS_NAME  = { i:'Importance', u:'Urgency', s:'Simplicity' };
-const AXIS_SHORT = { s:'S', u:'U', i:'I' };
+const AXIS_SHORT = { i:'I', u:'U', s:'S' };   // axis order everywhere: Importance · Urgency · Simplicity
 
 // ─── TIERS (only Fire and the nudge line are visible in v26) ─────────────────
 const TIER_UI = {
@@ -26,12 +26,12 @@ const HDR_ACTIVE       = (n) => `${n} active`;
 const DRIFT_BTN_COUNTS = (slipping, drifted) =>
   slipping + drifted === 0 ? 'all clear' : `${slipping} slipping · ${drifted} drifted`;
 
-// ─── Modes (order everywhere: Simplicity · Urgency · Importance) ─────────────
+// ─── Modes (cards keep energy order: Quick wins · Stay ahead · Focus time) ───
 const MODE_UI = {
   quick: { name:'Quick wins',  state:'Low energy, a few minutes',            energy:1, kicker:'Quick win',
            nudge:'Easy-to-start tasks come first. Small wins build momentum.' },
-  zone:  { name:'In the zone', state:"Steady rhythm, clear what's pressing", energy:2, kicker:'Most pressing',
-           nudge:'Time-sensitive tasks come first, and anything slipping past its horizon jumps ahead.' },
+  zone:  { name:'Stay ahead',  state:'Steady rhythm, an eye on the clock',     energy:2, kicker:'Get ahead of this',
+           nudge:'Time-sensitive tasks come first, so nothing catches you off guard. Anything slipping jumps ahead.' },
   focus: { name:'Focus time',  state:'Fresh mind, room to go deep',          energy:3, kicker:'Your big work',
            nudge:'Your most meaningful work comes first. Protect the time.' },
 };
@@ -51,6 +51,11 @@ const PICKER_CANCEL    = 'cancel';
 const DEEP_BADGE       = 'Deep';
 const MARK_DONE        = 'Mark done';
 const SLIP_BADGE_TITLE = 'Urgency rating past its horizon — open the Drift box';
+// Slipping badge = a question that cites the user's own rating (mirror principle). No duration.
+const SLIP_BADGE       = (word) => `Still “${word}”?`;
+// Rating age — shown only on demand (task panel, Drift box). Natural language, no "7d".
+const RATED_AGO        = (word, ago) => `You rated this “${word}” ${ago}`;
+const RATED_AGO_SHORT  = (word, ago) => `Rated “${word}” ${ago}`;
 
 // ─── List ────────────────────────────────────────────────────────────────────
 const LIST_TITLE    = 'Further down';
@@ -81,6 +86,16 @@ const REASON_DRIFTED = 'Rated Someday · drifted away';
 const UNDO_LET_GO    = (name) => `Let go of "${name.length > 40 ? name.slice(0, 38) + '…' : name}"`;
 
 // ═══ TASK PANEL ══════════════════════════════════════════════════════════════
+
+// ─── Mobile panel (v26.1, ≤768px) ────────────────────────────────────────────
+const PANEL_TAB_RATING  = 'Rating';
+const PANEL_TAB_BRICKS  = (n) => n ? `Bricks (${n})` : 'Bricks';
+// Nudge toward Bricks, under the ratings. Slipping wins when both apply — never two messages.
+const NUDGE_BRICKS_SLIP = 'Moved on this lately? Log what you did →';
+const NUDGE_BRICKS_HARD = 'Hard to start? Break off a first brick →';
+// Undo toast after a tap-to-save rating
+const RATING_SAVED      = (axis, word) => `${axis} → “${word}”`;
+const RATING_CONFIRMED  = (word) => `Still “${word}” — noted`;
 
 // ─── Score hints ─────────────────────────────────────────────────────────────
 const FORMULA_HINTS = {

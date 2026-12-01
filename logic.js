@@ -103,14 +103,25 @@ function fmtAgo(ts) {
   return ms < 60000 ? 'just now' : fmtDuration(ms) + ' ago';
 }
 
-// Badge / reason-chip text for a slipping task (spec §4.5): "today — rated Soon",
-// "3d past Soon", "2w past Later". null when the rating is still within its horizon.
+// Slipping badge text (spec §4.5): a question citing the user's own rating — "Still “Soon”?".
+// No duration; severity is carried by colour. null when the rating is still within its horizon.
 function urgencyAgeLabel(t, now = Date.now()) {
   const r = slipRatio(t, now); if (r === null || r <= 1) return null;
-  const over = (r - 1) * URG_HORIZON[t.u], lbl = URG_WORDS[t.u];
-  if (over < 1) return `today — rated ${lbl}`;
-  if (over < 7) return `${Math.floor(over)}d past ${lbl}`;
-  return `${Math.floor(over / 7)}w past ${lbl}`;
+  return SLIP_BADGE(URG_WORDS[t.u]);
+}
+
+// How long ago the urgency was rated, in natural language — shown only on demand
+// (task panel, Drift box): "today", "yesterday", "3 days ago", "last week", "3 weeks ago", "over a month ago".
+function ratedAgoPhrase(t, now = Date.now()) {
+  if (!t) return null;
+  const since = t.urgencySetAt ?? t.createdAt; if (since == null) return null;
+  const d = Math.max(0, (now - since) / DAY_MS);
+  if (d < 1)  return 'today';
+  if (d < 2)  return 'yesterday';
+  if (d < 7)  return `${Math.floor(d)} days ago`;
+  if (d < 14) return 'last week';
+  if (d < 30) return `${Math.floor(d / 7)} weeks ago`;
+  return 'over a month ago';
 }
 
 function esc(s)         { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }

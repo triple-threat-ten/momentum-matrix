@@ -116,6 +116,7 @@ function highlightTicks(dim, v, color) {
 }
 
 function paintSliders(cfg, i, u, s) {
+  if (cfg === SLIDERS_EDIT) paintSegments(i, u, s);
   [[cfg.impId,i,'var(--fire)',    cfg.impWord,IMP_WORDS,cfg.impDim],
    [cfg.urgId,u,'var(--activate)',cfg.urgWord,URG_WORDS,cfg.urgDim],
    [cfg.simId,s,'var(--latent)',  cfg.simWord,SIM_WORDS,cfg.simDim],
@@ -341,9 +342,6 @@ function quickCapture() {
 function deleteInboxItem(id) { inbox = inbox.filter(t => t.id !== id); save(); renderInbox(); }
 
 function renderInbox() {
-  const sc = g('sheetInboxCount'), sb = g('btnSheetInbox');
-  if (sc) sc.textContent = inbox.length;
-  if (sb) sb.classList.toggle('hidden', inbox.length === 0);
   const btn = g('btnInbox'), count = g('inboxCount'); if (!btn || !count) return;
   count.textContent = inbox.length;
   btn.classList.toggle('hidden', inbox.length === 0);
@@ -361,6 +359,7 @@ function openPanelTab(key) {
     g('pTab' + cap(key)).classList.add('hidden');
     g('pCtx' + cap(key)).setAttribute('aria-pressed', 'false');
     activePanelTab = null;
+    syncMobilePanel();
     return;
   }
   if (activePanelTab) {
@@ -370,6 +369,7 @@ function openPanelTab(key) {
   activePanelTab = key;
   g('pTab' + cap(key)).classList.remove('hidden');
   g('pCtx' + cap(key)).setAttribute('aria-pressed', 'true');
+  syncMobilePanel();
 }
 
 function updatePanelCtxBar(t) {
@@ -381,6 +381,7 @@ function updatePanelCtxBar(t) {
 // ─── PANEL ───────────────────────────────────────────────────────────────────
 
 function openPanel(id) {
+  const keepTab = id === activeId ? activePanelTab : null;   // reopening the same task (e.g. after a brick) keeps its tab
   activeId = id; addingBrick = false; expandedBrickId = null;
   panelMode = 'view';
   g('pCtxProgress').classList.remove('hidden');
@@ -396,7 +397,8 @@ function openPanel(id) {
   openModal('overlay'); renderPanelContent(id);
   timerSyncFooter(id);  // show running state only if THIS task is timed
   // Auto-open the most informative tab
-  const defaultTab = t && t.bricks && t.bricks.length > 0 ? 'progress' : 'score';
+  // Mobile opens on Rating — the Bricks nudge line leads the way (v26.1)
+  const defaultTab = keepTab || (MOBILE_MQ.matches ? 'score' : (t && t.bricks && t.bricks.length > 0 ? 'progress' : 'score'));
   openPanelTab(defaultTab);
 }
 
@@ -720,6 +722,7 @@ function renderPanelContent(id) {
 
   // Planned bricks (next steps)
   renderPlanned(t);
+  syncMobilePanel();
 
 }
 
@@ -802,6 +805,7 @@ function updateEditPreview() {
     updatePanelOrb(sc, tier.key);
     g('pTier').textContent = tierUI(tier.key).label; g('pTier').style.color = tierUI(tier.key).color;
     g('pNudge').textContent = tierUI(tier.key).nudge;
+    syncMobilePanel();
     return;
   }
   const t = byId(activeId); if (!t) return;
@@ -1011,7 +1015,7 @@ function dbFocusCard() {
 function dbReasonHtml(t) {
   if (isDrifted(t)) return `<span class="db-reason db-reason-drifted">${REASON_DRIFTED}</span>`;
   const lvl = slipLevel(t) || 'amber';
-  return `<span class="db-reason slip-${lvl}">${esc(urgencyAgeLabel(t) || '')}</span>`;
+  return `<span class="db-reason slip-${lvl}">${esc(RATED_AGO(URG_WORDS[t.u], ratedAgoPhrase(t)))}</span>`;
 }
 
 function dbUrgButtonsHtml(t, cls) {
@@ -1055,7 +1059,7 @@ function renderDriftBox() {
       <div class="db-upnext-title">${DB_COMING_UP} · ${rest.length}</div>
       ${rest.map(r => `<div class="db-row" data-task-id="${r.id}">
         <div class="db-row-text"><span class="db-row-name">${esc(r.name)}</span>
-          <span class="db-row-reason">${isDrifted(r) ? REASON_DRIFTED : esc(urgencyAgeLabel(r) || '')}</span></div>
+          <span class="db-row-reason">${isDrifted(r) ? REASON_DRIFTED : esc(RATED_AGO_SHORT(URG_WORDS[r.u], ratedAgoPhrase(r)))}</span></div>
         <div class="db-row-urgs" role="group" aria-label="${DB_QUESTION}">${dbUrgButtonsHtml(r, 'db-mini')}</div>
       </div>`).join('')}
     </section>` : ''}`;
@@ -1102,6 +1106,95 @@ function dbLetGo(id) {
   });
 }
 
+// ─── MOBILE TASK PANEL (v26.1, ≤768px) ───────────────────────────────────────
+// Drift box language: segmented buttons instead of sliders, tap saves (with Undo),
+// Rating / Bricks tabs, slipping line, and one nudge line toward Bricks. Desktop is unchanged.
+
+const SEG_AXES = { i:['eImp', IMP_WORDS], u:['eUrg', URG_WORDS], s:['eSim', SIM_WORDS] };
+// Optional pulsing dot on the Bricks tab. Off by default — test whether the nudge line alone is enough.
+const MOBILE_BRICKS_DOT = false;
+
+function buildSegments() {
+  Object.entries(SEG_AXES).forEach(([k, [, words]]) => {
+    const K = k.toUpperCase();
+    g('pSegLbl' + K).textContent = AXIS_NAME[k];
+    g('pSeg' + K).innerHTML = [1, 2, 3, 4].map(v =>
+      `<button type="button" class="pm-seg-btn" data-axis="${k}" data-v="${v}" role="radio" aria-checked="false">${words[v]}</button>`).join('');
+  });
+  g('pMTabRating').textContent = PANEL_TAB_RATING;
+}
+
+function paintSegments(i, u, s) {
+  const vals = { i, u, s };
+  document.querySelectorAll('.pm-seg-btn').forEach(b => {
+    const on = +b.dataset.v === vals[b.dataset.axis];
+    b.classList.toggle('is-current', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+}
+
+// Create / triage: a tap only previews (saved by Add). View: a tap saves, the ring updates, Undo for 5 s.
+function segRate(axis, v) {
+  if (panelMode !== 'view') { g(SEG_AXES[axis][0]).value = v; updateEditPreview(); return; }
+  const t = byId(activeId); if (!t) return;
+  const same = t[axis] === v;
+  if (same && axis !== 'u') return;           // re-tapping Urgency = "still accurate" → restarts its clock
+  const before = { i:t.i, u:t.u, s:t.s, sc:t.sc, tier:t.tier, urgencySetAt:t.urgencySetAt, edits:[...(t.edits || [])] };
+  commitTask(() => {
+    t[axis] = v; t.sc = calcScore(t.i, t.u, t.s); t.tier = getTier(t.sc);
+    if (axis === 'u') t.urgencySetAt = Date.now();
+    if (!t.edits) t.edits = []; t.edits.push(Date.now());
+  });
+  render();
+  const id = t.id;
+  showUndoToast(same ? RATING_CONFIRMED(URG_WORDS[v]) : RATING_SAVED(AXIS_NAME[axis], SEG_AXES[axis][1][v]), () => {
+    const x = byId(id); if (!x) return;
+    commitTask(() => Object.assign(x, before));
+    render();
+  });
+}
+
+function mobileTab(key) { if (activePanelTab !== key) openPanelTab(key); else syncMobilePanel(); }
+
+// Keeps tabs, slipping line, rating age and the Bricks nudge in step with the panel state.
+function syncMobilePanel() {
+  const panel = g('panel'); if (!panel) return;
+  panel.dataset.mode = panelMode;
+  const t = panelMode === 'view' ? byId(activeId) : null;
+
+  g('pMTabBricksLbl').textContent = PANEL_TAB_BRICKS(t ? (t.bricks || []).length : 0);
+  [['score', 'pMTabRating'], ['progress', 'pMTabBricks']].forEach(([k, id]) => {
+    const on = activePanelTab === k, b = g(id);
+    b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on));
+  });
+
+  const slipping = !!(t && slipLevel(t));
+  const age = t && !isDrifted(t) ? RATED_AGO(URG_WORDS[t.u], ratedAgoPhrase(t)) : '';
+  const sl = g('pSlipLine');
+  sl.textContent = slipping ? age : '';
+  sl.classList.toggle('hidden', !slipping);
+  // Not slipping: the age stays quiet, under the Urgency control
+  const ua = g('pUrgAge');
+  ua.textContent = !slipping && age ? age : '';
+  ua.classList.toggle('hidden', slipping || !age);
+
+  const kind = !t ? '' : slipping ? 'slip' : t.s <= 2 ? 'hard' : '';
+  const nudge = g('pBrickNudge');
+  nudge.textContent = kind === 'slip' ? NUDGE_BRICKS_SLIP : kind === 'hard' ? NUDGE_BRICKS_HARD : '';
+  nudge.className = 'pm-nudge' + (kind ? ' pm-nudge-' + kind : ' hidden');
+  const dot = g('pMTabDot');
+  dot.className = 'pm-dot' + (MOBILE_BRICKS_DOT && kind && activePanelTab !== 'progress' ? ' pm-dot-' + kind : ' hidden');
+}
+
+buildSegments();
+g('pSegWrap').addEventListener('click', e => {
+  const b = e.target.closest('.pm-seg-btn'); if (b) segRate(b.dataset.axis, +b.dataset.v);
+});
+g('pMTabRating').addEventListener('click', () => mobileTab('score'));
+g('pMTabBricks').addEventListener('click', () => mobileTab('progress'));
+g('pBrickNudge').addEventListener('click', () => mobileTab('progress'));
+g('panelHandle').addEventListener('click', closePanel);
+
 // ─── UNDO TOAST ──────────────────────────────────────────────────────────────
 
 let undoFn = null, undoTimer = null;
@@ -1129,7 +1222,7 @@ function render() {
 const MOBILE_MQ = window.matchMedia('(max-width: 768px)');
 // Rows shown after #3 before "Show more": 16 on desktop, 7 on mobile (§5.1, §5.2)
 const foldRows = () => MOBILE_MQ.matches ? 7 : 16;
-const MODE_ORDER = ['quick', 'zone', 'focus'];   // Simplicity · Urgency · Importance
+const MODE_ORDER = ['quick', 'zone', 'focus'];   // energy order (mode cards only); axes elsewhere read I · U · S
 const MODE_AXIS  = { quick:'s', zone:'u', focus:'i' };
 const MODE_ICONS = {
   quick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
@@ -1179,13 +1272,13 @@ function ringHtml(sc, size, stroke) {
   </span>`;
 }
 
-// S/U/I pills — order everywhere: Simplicity · Urgency · Importance (§4.3)
+// I/U/S pills — axis order everywhere: Importance · Urgency · Simplicity (Eisenhower, §2.1)
 function axisPillsHtml(t, compact) {
   const lvl = slipLevel(t), active = MODE_AXIS[currentMode];
   const axes = [
-    ['s', AXIS_SHORT.s, SIM_WORDS[t.s], t.s, ''],
-    ['u', AXIS_SHORT.u, URG_WORDS[t.u], t.u, lvl ? 'slip-' + lvl : ''],
     ['i', AXIS_SHORT.i, IMP_WORDS[t.i], t.i, ''],
+    ['u', AXIS_SHORT.u, URG_WORDS[t.u], t.u, lvl ? 'slip-' + lvl : ''],
+    ['s', AXIS_SHORT.s, SIM_WORDS[t.s], t.s, ''],
   ];
   return `<div class="axis-pills${compact ? ' compact' : ''}">${axes.map(([k, short, word, v, cls]) =>
     `<span class="axis-pill${active === k ? ' is-active' : ''}" title="${AXIS_NAME[k]}: ${word}">
@@ -1294,10 +1387,10 @@ function listRowHtml(t, rank) {
   return `<div class="list-row${isDeep(t) ? ' is-deep' : ''}" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}" role="button" tabindex="0">
     <span class="c-rank">${rank}</span>
     <span class="c-task"><span class="c-name">${esc(t.name)}</span>${runningDotHtml(t)}${deepBadgeHtml(t)}${slipBadgeHtml(t)}</span>
-    <span class="c-sub" aria-hidden="true">${['s','u','i'].map(k => `<span class="c-sub-ax"><b>${AXIS_SHORT[k]}</b>${barsHtml(t[k], k === 'u' && lvl ? 'slip-' + lvl : '')}</span>`).join('')}${lvl ? `<span class="slip-badge slip-${lvl}">${esc(urgencyAgeLabel(t))}</span>` : ''}</span>
-    <span class="c-ax" title="${AXIS_NAME.s}: ${SIM_WORDS[t.s]}">${barsHtml(t.s)}</span>
-    <span class="c-ax" title="${AXIS_NAME.u}: ${URG_WORDS[t.u]}">${barsHtml(t.u, lvl ? 'slip-' + lvl : '')}</span>
+    <span class="c-sub" aria-hidden="true">${['i','u','s'].map(k => `<span class="c-sub-ax"><b>${AXIS_SHORT[k]}</b>${barsHtml(t[k], k === 'u' && lvl ? 'slip-' + lvl : '')}</span>`).join('')}${lvl ? `<span class="slip-badge slip-${lvl}">${esc(urgencyAgeLabel(t))}</span>` : ''}</span>
     <span class="c-ax" title="${AXIS_NAME.i}: ${IMP_WORDS[t.i]}">${barsHtml(t.i)}</span>
+    <span class="c-ax" title="${AXIS_NAME.u}: ${URG_WORDS[t.u]}">${barsHtml(t.u, lvl ? 'slip-' + lvl : '')}</span>
+    <span class="c-ax" title="${AXIS_NAME.s}: ${SIM_WORDS[t.s]}">${barsHtml(t.s)}</span>
     <span class="c-matter">${t.sc}</span>
     <button class="row-check" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE} — ${esc(t.name)}" title="${MARK_DONE}"></button>
   </div>`;
@@ -1316,7 +1409,7 @@ function renderList(rest) {
     <div class="list-table${currentMode !== 'balanced' ? ' in-mode' : ''}">
       <div class="list-row list-head" aria-hidden="true">
         <span class="c-rank">#</span><span class="c-task">${COL_TASK}</span>
-        ${col('s', COL_SIMP)}${col('u', COL_URG)}${col('i', COL_IMP)}
+        ${col('i', COL_IMP)}${col('u', COL_URG)}${col('s', COL_SIMP)}
         <span class="c-matter${currentMode === 'balanced' ? ' is-active' : ''}">${COL_MATTER}${currentMode === 'balanced' ? ' ▾' : ''}</span><span></span>
       </div>
       ${shown.map((t, i) => listRowHtml(t, i + 4)).join('')}
@@ -1635,7 +1728,6 @@ function captureRateNow() {
 g('btnCaptureInbox').addEventListener('click', () => { quickCapture(); quickInput.focus(); });
 g('btnCaptureRate').addEventListener('click', captureRateNow);
 // Mobile "+" sheet also holds the Inbox entry and Search (§5.2, §5.4)
-g('btnSheetInbox').addEventListener('click', () => { closeCapture(); openTriage(); });
 g('btnSheetSearch').addEventListener('click', () => { closeCapture(); openSearch(); });
 // Switching between phone and desktop widths changes the fold size
 MOBILE_MQ.addEventListener('change', () => { foldOpen = false; renderMain(); updateHeaderOffset(); });

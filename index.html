@@ -16,7 +16,7 @@
     <div class="header-inner ctx-header">
       <div class="brand">
         <span class="wordmark">HALO°</span>
-        <span class="logo-mark">v26.0</span>
+        <span class="logo-mark">v26.1</span>
         <span class="hdr-meta"><span id="hdrDate"></span><span class="hdr-dot">·</span><span id="hdrActive">0 active</span></span>
       </div>
       <div class="header-actions">
@@ -25,7 +25,10 @@
           <span class="db-label">Drift box · <span id="driftBoxCount">all clear</span></span>
           <span class="db-total" id="driftBoxTotal" aria-hidden="true">0</span>
         </button>
-        <button class="btn-inbox hidden" id="btnInbox" title="Triage captured items">Inbox · <span id="inboxCount">0</span></button>
+        <button class="btn-inbox hidden" id="btnInbox" title="Triage captured items" aria-label="Inbox">
+          <svg class="inbox-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          <span class="inbox-label">Inbox ·</span><span class="inbox-count" id="inboxCount">0</span>
+        </button>
         <button class="btn-search" id="btnSearch" title="Search tasks (/)" aria-label="Search tasks">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </button>
@@ -57,9 +60,8 @@
         <button class="capture-btn" id="btnCaptureInbox">Save to Inbox</button>
         <button class="capture-btn capture-btn-primary" id="btnCaptureRate">Rate now</button>
       </div>
-      <!-- Mobile only: Inbox entry and Search live in the "+" sheet -->
+      <!-- Mobile only: Search lives in the "+" sheet (Inbox has its own header icon since v26.1) -->
       <div class="sheet-links">
-        <button class="sheet-link hidden" id="btnSheetInbox">Inbox · <span id="sheetInboxCount">0</span></button>
         <button class="sheet-link" id="btnSheetSearch">Search</button>
       </div>
     </div>
@@ -207,6 +209,7 @@
 <!-- DETAIL PANEL -->
 <div class="overlay hidden" id="overlay">
   <div class="panel" id="panel">
+    <div class="panel-handle" id="panelHandle" aria-hidden="true"></div>
 
     <!-- Triage mode bar — flush top, full width -->
     <div class="panel-triage-bar hidden" id="panelTriageBar">
@@ -271,6 +274,13 @@
         </div>
       </div>
 
+      <!-- v26.1 mobile panel (≤768px): slipping line + Rating / Bricks tabs -->
+      <div class="pm-slip hidden" id="pSlipLine"></div>
+      <div class="pm-tabs" role="tablist" aria-label="Task sections">
+        <button class="pm-tab is-on" id="pMTabRating" role="tab" aria-selected="true" aria-controls="pTabScore"></button>
+        <button class="pm-tab" id="pMTabBricks" role="tab" aria-selected="false" aria-controls="pTabProgress"><span id="pMTabBricksLbl"></span><i class="pm-dot hidden" id="pMTabDot" aria-hidden="true"></i></button>
+      </div>
+
       <div class="panel-ctx-bar" id="panelCtxBar">
         <button class="panel-ctx-cell" id="pCtxScore"    onclick="openPanelTab('score')"    aria-pressed="false">
           <span class="panel-ctx-val" id="pCtxScoreVal">—</span>
@@ -287,6 +297,17 @@
       <div class="panel-accordion-body">
 
         <div class="panel-acc-panel hidden" id="pTabScore">
+          <!-- v26.1 mobile: segmented buttons replace the sliders; tap saves (view mode) -->
+          <div class="pm-seg-wrap" id="pSegWrap">
+            <div class="pm-seg-name" id="pSegLblI"></div>
+            <div class="pm-seg" id="pSegI" role="radiogroup" aria-labelledby="pSegLblI"></div>
+            <div class="pm-seg-name" id="pSegLblU"></div>
+            <div class="pm-seg" id="pSegU" role="radiogroup" aria-labelledby="pSegLblU"></div>
+            <div class="pm-urg-age hidden" id="pUrgAge"></div>
+            <div class="pm-seg-name" id="pSegLblS"></div>
+            <div class="pm-seg" id="pSegS" role="radiogroup" aria-labelledby="pSegLblS"></div>
+            <button class="pm-nudge hidden" id="pBrickNudge" type="button"></button>
+          </div>
           <div class="panel-section-label">// adjust score</div>
           <div class="csliders">
             <div class="cslider-row">
