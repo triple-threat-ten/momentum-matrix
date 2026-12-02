@@ -15,7 +15,7 @@ const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
-const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS };')();
+const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS, uid, isUuid };')();
 
 let passed = 0, failed = 0;
 
@@ -225,6 +225,16 @@ const out = S.serializeTask(inMemory);
 assert('serializeTask strips dropped fields',        S.DROPPED_FIELDS.every(k => !(k in out)));
 assert('serializeTask keeps urgencySetAt',           out.urgencySetAt === m1.urgencySetAt);
 assert('serializeTask does not mutate the task',     inMemory.agency === 'solo' && Array.isArray(inMemory.links));
+
+// ─── storage.js: uuid ids (v26.2) ───────────────────────────────────────────
+console.log('\nuuid ids (v26.2)');
+const u1 = S.uid(), u2 = S.uid();
+assert('uid() is a uuid',                          S.isUuid(u1));
+assert('uid() values are unique',                  u1 !== u2);
+assert('numeric legacy id is not a uuid',          !S.isUuid(1733150000000.123) && !S.isUuid('1001'));
+assert('migrateTask gives a legacy task a uuid',   S.isUuid(m1.id));
+const keepId = S.migrateTask({ ...legacy(), id: u1 });
+assert('migrateTask keeps an existing uuid',       keepId.id === u1);
 
 // ─── Summary ─────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`);

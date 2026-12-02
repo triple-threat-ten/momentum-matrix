@@ -175,3 +175,28 @@ const TROPHY_SUB_NODONE = (sc, tierLabel) => `Score ${sc} · ${tierLabel}`;
 const CONFIRM_DELETE_TASK  = 'Delete this task? This cannot be undone.';
 const CONFIRM_SWITCH_TIMER = (from, to) => `Stop "${from}" and start "${to}"?`;
 const RESET_CONFIRM        = 'Wipe all tasks and inbox? This cannot be undone.';
+
+// ═══ SYNC (v26.2 — spec claude/halo-inbox-sync-v1-spec.md §3) ═══════════════
+// First-pass strings; the full copy pass happens in build session ④.
+const SYNC_SIGNIN_BTN   = '⇅ sync across devices';
+const SYNC_EMAIL_PH     = 'your email';
+const SYNC_SEND_BTN     = 'send me a link';
+const SYNC_SIGNOUT_BTN  = 'sign out';
+const SYNC_LINK_SENT    = (email) => `Check ${email} and tap the link to sign in.`;
+const SYNC_STATUS = {
+  off:              'Not signed in',
+  syncing:          'Syncing…',
+  ok:               (ago) => `Synced · ${ago}`,
+  waiting:          (n) => `${n} change${n === 1 ? '' : 's'} waiting`,
+  offline:          (n) => `Offline · ${n} change${n === 1 ? '' : 's'} waiting`,
+  offlineIdle:      'Offline',
+  paused:           (n) => n ? `Sync paused · ${n} change${n === 1 ? '' : 's'} waiting` : 'Sync paused',
+  signedOutWaiting: (n) => n ? `Signing in… · ${n} change${n === 1 ? '' : 's'} waiting` : 'Signing in…',
+};
+const SYNC_ERROR_TOAST  = '⚠ Sync is paused. Your changes are safe on this device and will sync later.';
+const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in link. Check your connection and try again.';
+const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen HALO°.';
+const SYNC_MERGE_LATER  = 'This device already has its own tasks, and your account has tasks too. A backup was downloaded and nothing was changed. Merging arrives in the next update.';
+const SYNC_SIGNOUT_CONFIRM = (waiting) =>
+  (waiting ? `${waiting} change${waiting === 1 ? ' hasn’t' : 's haven’t'} synced yet and will be lost. ` : '') +
+  'Sign out and remove synced tasks from this device? A backup file downloads first. Your account keeps everything.';

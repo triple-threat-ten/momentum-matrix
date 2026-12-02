@@ -1,6 +1,6 @@
 // HALO° — Service Worker
 // Bump CACHE_NAME on every deploy to force cache refresh for returning users.
-const CACHE_NAME = 'halo-v26.1';
+const CACHE_NAME = 'halo-v26.2-b2';
 
 const STATIC_FILES = [
   './',
@@ -10,6 +10,7 @@ const STATIC_FILES = [
   './storage.js',
   './app.js',
   './copy.js',
+  './sync.js',
   './manifest.json'
 ];
 
@@ -31,10 +32,25 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
+// v26.2: the pinned Supabase library never changes at this URL → cache-first, so the
+// app (and its change tracking) still starts offline.
+const SUPABASE_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';
+
 // Fetch: try network first, fall back to cache (ensures fresh deploys load immediately)
 self.addEventListener('fetch', event => {
-  // Only handle same-origin requests (skip Google Fonts etc.)
+  if (event.request.url === SUPABASE_LIB) {
+    event.respondWith(
+      caches.match(event.request).then(hit => hit || fetch(event.request).then(res => {
+        if (res.ok) { const clone = res.clone(); caches.open(CACHE_NAME).then(c => c.put(event.request, clone)); }
+        return res;
+      }))
+    );
+    return;
+  }
+  // Only handle same-origin GET requests. Supabase API calls (cross-origin) are
+  // never touched or cached.
   if (!event.request.url.startsWith(self.location.origin)) return;
+  if (event.request.method !== 'GET') return;
 
   event.respondWith(
     fetch(event.request)

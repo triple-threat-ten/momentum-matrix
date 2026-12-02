@@ -211,7 +211,7 @@ function addTaskFromPanel() {
   if (panelMode === 'triage') {
     const item = panelTriageQueue[panelTriageIdx]; if (!item) return;
     commitTask(() => {
-      tasks.push(makeTask(item.id, name, i, u, s, note, item.capturedAt));
+      tasks.push(makeTask(uid(), name, i, u, s, note, item.capturedAt));   // own id: the inbox row is tombstoned in the cloud (v26.2)
       inbox = inbox.filter(t => t.id !== item.id);
     });
     panelTriageQueue.splice(panelTriageIdx, 1);
@@ -219,8 +219,8 @@ function addTaskFromPanel() {
     if (panelTriageQueue.length) { panelTriageIdx = Math.min(panelTriageIdx, panelTriageQueue.length - 1); _openPanelTriageCard(); }
     else closePanel();
   } else {
-    const newId = Date.now();
-    commitTask(() => tasks.push(makeTask(newId, name, i, u, s, note, newId)));
+    const now = Date.now();
+    commitTask(() => tasks.push(makeTask(uid(), name, i, u, s, note, now)));
     g('quickInput').value = '';
     closePanel(); render();
   }
@@ -229,7 +229,7 @@ function addTaskFromPanel() {
 function panelTriageSkip() {
   if (panelMode === 'create') {
     const name = (g('pNameInput').value || '').trim();
-    if (name) { const id = Date.now(); inbox.push({ id, name, note: g('pNote').value || '', capturedAt: id }); save(); }
+    if (name) { inbox.push({ id: uid(), name, note: g('pNote').value || '', capturedAt: Date.now() }); save(); }
     closePanel(); renderInbox(); return;
   }
   if (panelTriageQueue.length <= 1) { closePanel(); renderInbox(); return; }
@@ -335,7 +335,7 @@ function promotePlanned(taskId, plannedId) {
 
 function quickCapture() {
   const el = g('quickInput'), name = el.value.trim(); if (!name) return;
-  inbox.push({ id:Date.now() + Math.random(), name, capturedAt:Date.now() });
+  inbox.push({ id:uid(), name, capturedAt:Date.now() });
   el.value = ''; save(); renderInbox();
 }
 
@@ -1460,7 +1460,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
-  const id     = el.dataset.id !== undefined ? Number(el.dataset.id) : null;
+  const id     = el.dataset.id !== undefined ? el.dataset.id : null;   // ids are uuid strings since v26.2
   switch (action) {
     case 'open-panel':       e.stopPropagation(); openPanel(id);            break;
     case 'toggle-done':      e.stopPropagation(); toggleDone(id);           break;
@@ -1478,7 +1478,7 @@ document.addEventListener('click', e => {
     case 'hero-start':       e.stopPropagation(); heroShowPicker(id);       break;
     case 'hero-pick-dur':    e.stopPropagation(); heroPickDuration(parseInt(el.dataset.mins)); break;
     case 'hero-pick-cancel': e.stopPropagation(); heroHidePicker();         break;
-    case 'open-drift-box':   e.stopPropagation(); openDriftBox(el.dataset.focus ? Number(el.dataset.focus) : null); break;
+    case 'open-drift-box':   e.stopPropagation(); openDriftBox(el.dataset.focus || null); break;
     case 'db-rate':          dbRate(id, +el.dataset.u);                     break;
     case 'db-done':          dbDone(id);                                    break;
     case 'db-letgo':         dbLetGo(id);                                   break;
@@ -1754,12 +1754,14 @@ rebuildTaskMap();
 if (!tasks.length) {
   const now=Date.now();
   tasks=[
-    [1001,'Fix critical prod bug',      4,4,3,now-2*DAY_MS],
-    [1002,'Investor deck final pass',    4,3,4,now-1*DAY_MS],
-    [1003,'Architecture review doc',     3,3,2,now-10*DAY_MS],
-    [1004,'Research competitor pricing', 3,2,3,now-16*DAY_MS],
-    [1005,'Write Q2 OKR update',         3,3,3,now-3*DAY_MS],
-  ].map(([id,name,i,u,s,createdAt])=>makeTask(id,name,i,u,s,'',createdAt));
+    ['Fix critical prod bug',      4,4,3,now-2*DAY_MS],
+    ['Investor deck final pass',    4,3,4,now-1*DAY_MS],
+    ['Architecture review doc',     3,3,2,now-10*DAY_MS],
+    ['Research competitor pricing', 3,2,3,now-16*DAY_MS],
+    ['Write Q2 OKR update',         3,3,3,now-3*DAY_MS],
+  ].map(([name,i,u,s,createdAt])=>makeTask(uid(),name,i,u,s,'',createdAt));
+  // v26.2: remembered so a first sign-in can tell demo tasks from real ones
+  try { localStorage.setItem('mm_demo_ids', JSON.stringify(tasks.map(t => t.id))); } catch(e) {}
   rebuildTaskMap();
   save();
 }
@@ -1768,4 +1770,5 @@ document.body.dataset.mode = currentMode;   // every launch starts in Balanced
 render();
 renderInbox();
 timerRestore();
+if (typeof Sync !== 'undefined') Sync.start();   // v26.2 — no-op when not signed in
 

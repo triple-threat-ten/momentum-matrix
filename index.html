@@ -36,6 +36,17 @@
         <details class="hdr-more">
           <summary aria-label="More">···</summary>
           <div class="hdr-more-menu">
+            <!-- v26.2 sync — wired by sync.js; labels filled from copy.js -->
+            <div class="sync-block" id="syncBlock">
+              <div class="sync-status" id="syncStatus">Not signed in</div>
+              <div class="sync-who hidden" id="syncWho"></div>
+              <button class="btn-hdr-action" id="btnSyncSignIn"></button>
+              <form class="sync-form hidden" id="syncForm">
+                <input type="email" id="syncEmail" autocomplete="email" required>
+                <button type="submit" class="btn-hdr-action" id="btnSyncSend"></button>
+              </form>
+              <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncSignOut"></button>
+            </div>
             <button class="btn-hdr-action" id="btnExport" title="Download all tasks as a .json backup file">↓ export</button>
             <label class="btn-hdr-action" id="btnImport" title="Restore tasks from a previously exported .json file">
               ↑ import
@@ -464,9 +475,14 @@
     </div>
   </div>
 
+  <!-- v26.2: Supabase client, pinned + integrity-checked (no build step). If it can't load, the app runs local-only. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+          integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+          crossorigin="anonymous"></script>
   <script src="copy.js"></script>
 <script src="logic.js"></script>
 <script src="storage.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 <script>
   if ('serviceWorker' in navigator) {

@@ -1716,3 +1716,12 @@ header { transition: background-color var(--theme-t); }
 }
 @keyframes pmPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.75); } }
 @media (prefers-reduced-motion: reduce) { .pm-dot { animation: none; } }
+
+/* ── v26.2 Sync block in the ··· menu ── */
+.sync-block { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); min-width: 200px; }
+.sync-status { font-family: "JetBrains Mono", monospace; font-size: 9px; color: var(--muted); padding: 2px 4px; }
+.sync-who { font-size: 11px; color: var(--text); padding: 0 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-block .btn-hdr-action { text-align: left; width: 100%; }
+.sync-form { display: flex; flex-direction: column; gap: 4px; }
+.sync-form input { font: inherit; font-size: 12px; padding: 6px 8px; border: 1px solid var(--border2); border-radius: 6px; background: var(--surface); color: var(--text); }
+.sync-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
