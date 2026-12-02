@@ -241,10 +241,35 @@ const Sync = (() => {
       email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true },
     });
     if (btn) btn.disabled = false;
-    if (error) { console.warn('[HALO sync] magic link failed:', error); showStorageToast(SYNC_LINK_FAILED); return; }
+    if (error) {
+      console.warn('[HALO sync] sign-in email failed:', error);
+      const limited = error.status === 429 || /rate limit/i.test(error.message || '');
+      showStorageToast(limited ? SYNC_RATE_LIMITED : SYNC_LINK_FAILED);
+      return;
+    }
     ls.set(K.email, email);
     g('syncForm')?.classList.add('hidden');
-    setStatusText(SYNC_LINK_SENT(email));
+    showCodeForm(email);
+  }
+
+  function showCodeForm(email) {
+    const f = g('syncCodeForm'); if (!f) return;
+    g('syncCodeHint').textContent = SYNC_CODE_HINT(email);
+    f.classList.remove('hidden');
+    const inp = g('syncCode'); inp.value = ''; inp.focus();
+  }
+
+  // The same email carries a code and a link. The code signs in *this* browser,
+  // whichever app opened the email.
+  async function verifyCode(code) {
+    const email = ls.get(K.email, '');
+    if (!client || !email) return;
+    const btn = g('btnSyncVerify'); if (btn) btn.disabled = true;
+    const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+    if (btn) btn.disabled = false;
+    if (error) { console.warn('[HALO sync] code refused:', error); showStorageToast(SYNC_CODE_INVALID); return; }
+    g('syncCodeForm')?.classList.add('hidden');
+    // onAuthStateChange(SIGNED_IN) takes over from here (first sign-in / sync)
   }
 
   async function onSession(session) {
@@ -335,20 +360,26 @@ const Sync = (() => {
     g('btnSyncSignOut')?.classList.toggle('hidden', !signedIn);
     const who = g('syncWho');
     if (who) { const email = ls.get(K.email, ''); who.textContent = signedIn && email ? email : ''; who.classList.toggle('hidden', !(signedIn && email)); }
-    if (signedIn) g('syncForm')?.classList.add('hidden');
+    if (signedIn) { g('syncForm')?.classList.add('hidden'); g('syncCodeForm')?.classList.add('hidden'); }
   }
 
   function wireMenu() {
     const set = (id, txt) => { const el = g(id); if (el) el.textContent = txt; };
     set('btnSyncSignIn', SYNC_SIGNIN_BTN); set('btnSyncSend', SYNC_SEND_BTN); set('btnSyncSignOut', SYNC_SIGNOUT_BTN);
     const em = g('syncEmail'); if (em) em.placeholder = SYNC_EMAIL_PH;
+    set('btnSyncVerify', SYNC_VERIFY_BTN);
+    const cd = g('syncCode'); if (cd) cd.placeholder = SYNC_CODE_PH;
     g('btnSyncSignIn')?.addEventListener('click', () => {
-      const f = g('syncForm'); f.classList.toggle('hidden');
+      const f = g('syncForm'); f.classList.toggle('hidden'); g('syncCodeForm')?.classList.add('hidden');
       const inp = g('syncEmail'); if (!inp.value) inp.value = ls.get(K.email, ''); inp.focus();
     });
     g('syncForm')?.addEventListener('submit', e => {
       e.preventDefault();
       const email = g('syncEmail').value.trim(); if (email) sendLink(email);
+    });
+    g('syncCodeForm')?.addEventListener('submit', e => {
+      e.preventDefault();
+      const code = g('syncCode').value.replace(/\D/g, ''); if (code.length >= 6) verifyCode(code);
     });
     g('btnSyncSignOut')?.addEventListener('click', signOut);
     document.querySelector('.hdr-more')?.addEventListener('toggle', e => { if (e.target.open) renderStatus(); });

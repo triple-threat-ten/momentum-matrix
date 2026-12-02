@@ -180,9 +180,13 @@ const RESET_CONFIRM        = 'Wipe all tasks and inbox? This cannot be undone.';
 // First-pass strings; the full copy pass happens in build session ④.
 const SYNC_SIGNIN_BTN   = '⇅ sync across devices';
 const SYNC_EMAIL_PH     = 'your email';
-const SYNC_SEND_BTN     = 'send me a link';
+const SYNC_SEND_BTN     = 'email me a code';
 const SYNC_SIGNOUT_BTN  = 'sign out';
-const SYNC_LINK_SENT    = (email) => `Check ${email} and tap the link to sign in.`;
+const SYNC_CODE_HINT    = (email) => `Code sent to ${email}. Type it here, in this browser.`;
+const SYNC_CODE_PH      = '6-digit code';
+const SYNC_VERIFY_BTN   = 'sign in';
+const SYNC_CODE_INVALID = '⚠ That code didn’t work. It may have expired: send a new one.';
+const SYNC_RATE_LIMITED = '⚠ Too many sign-in emails. Wait a minute, then try again.';
 const SYNC_STATUS = {
   off:              'Not signed in',
   syncing:          'Syncing…',
@@ -194,7 +198,7 @@ const SYNC_STATUS = {
   signedOutWaiting: (n) => n ? `Signing in… · ${n} change${n === 1 ? '' : 's'} waiting` : 'Signing in…',
 };
 const SYNC_ERROR_TOAST  = '⚠ Sync is paused. Your changes are safe on this device and will sync later.';
-const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in link. Check your connection and try again.';
+const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in email. Check your connection and try again.';
 const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen HALO°.';
 const SYNC_MERGE_LATER  = 'This device already has its own tasks, and your account has tasks too. A backup was downloaded and nothing was changed. Merging arrives in the next update.';
 const SYNC_SIGNOUT_CONFIRM = (waiting) =>

@@ -45,6 +45,12 @@
                 <input type="email" id="syncEmail" autocomplete="email" required>
                 <button type="submit" class="btn-hdr-action" id="btnSyncSend"></button>
               </form>
+              <!-- 6-digit code: works whichever browser opens the email (pinned tab, home-screen app…) -->
+              <form class="sync-form hidden" id="syncCodeForm">
+                <div class="sync-hint" id="syncCodeHint"></div>
+                <input type="text" id="syncCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+                <button type="submit" class="btn-hdr-action" id="btnSyncVerify"></button>
+              </form>
               <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncSignOut"></button>
             </div>
             <button class="btn-hdr-action" id="btnExport" title="Download all tasks as a .json backup file">↓ export</button>
