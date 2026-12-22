@@ -63,9 +63,27 @@ function sortByMode(tasks, mode, now = Date.now()) {
 
 // Fields to apply when the Urgency rating is saved — in the panel, triage or the Drift box (§4.5).
 // Any save restarts the urgency clock, even with the same value ("still accurate").
-function rerateUrgency(t, u, now = Date.now()) {
+function rerateUrgency(t, u, now = Date.now(), via = 'drift') {
   const sc = calcScore(t.i, u, t.s);
-  return { u, sc, tier: getTier(sc), urgencySetAt: now };
+  return { u, sc, tier: getTier(sc), urgencySetAt: now, urgencyLog: nextUrgencyLog(t, { i:t.i, u, s:t.s }, via, now) };
+}
+
+// Urgency history (v26.2, F-010): one entry each time the urgency clock restarts. Recorded only —
+// it never changes the score or the ranking. Call it BEFORE changing the task; returns a NEW array.
+//   ts · from → to (same value = confirmed) · i, s at that moment · bricks laid since the previous rating
+//   via: 'new'      rating given when the task was created or triaged
+//        'drift'    answered in the Drift box
+//        'panel'    Urgency saved in the task panel
+//        'score'    desktop Apply that changed only Importance/Simplicity (restarts the clock, but
+//                   isn't an urgency decision — leave it out when counting snoozes)
+//        'baseline' the rating a task already had when its history started (no i, s, bricks: unknown)
+// Older tasks get their baseline here, on their first re-rate, NOT in migrateTask: adding a field to every
+// task on load would mark them all as edited, and a stale device could then overwrite newer cloud edits.
+function nextUrgencyLog(t, next, via, now = Date.now()) {
+  const since = t.urgencySetAt ?? t.createdAt ?? now;
+  const log = t.urgencyLog?.length ? t.urgencyLog : [{ ts: since, from: null, to: t.u, via: 'baseline' }];
+  const bricks = (t.bricks || []).filter(b => b.ts > since).length;
+  return [...log, { ts: now, from: t.u, to: next.u, i: next.i, s: next.s, bricks, via }];
 }
 
 // Drift box review order (§5.3): slipping tasks (most overdue first), then drifted-away

@@ -12,7 +12,7 @@ const URG_WORDS = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 `;
 
-const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, MODES, TIERS, DAY_MS, URG_HORIZON };')();
+const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
 const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS, uid, isUuid };')();
@@ -183,6 +183,19 @@ assert('Someday → drifted; Soon again → back in the list', (() => {
   return drifted && !L.isDrifted(t);
 })());
 assert('does not mutate the task',            (() => { const t = makeTask({ u:2 }); L.rerateUrgency(t, 4, now); return t.u === 2; })());
+
+// ─── urgency history (v26.2, F-010) ─────────────────────────────────────────
+console.log('\nurgency history');
+const uh = makeTask({ i:4, u:3, s:2, urgencySetAt: ago(6), bricks:[{ id:1, text:'old', ts:ago(8) }, { id:2, text:'new', ts:ago(2) }] });
+const uh1 = L.rerateUrgency(uh, 2, now).urgencyLog;
+assert('first re-rate of an older task keeps its previous rating as a baseline', eq(uh1[0], { ts: ago(6), from:null, to:3, via:'baseline' }));
+assert('entry holds when, from → to, I, S, bricks since, where',  eq(uh1[1], { ts:now, from:3, to:2, i:4, s:2, bricks:1, via:'drift' }));
+assert('does not touch the task',                                 uh.urgencyLog === undefined && uh.u === 3);
+const uh2 = L.nextUrgencyLog({ ...uh, u:2, urgencySetAt:now, urgencyLog:uh1 }, { i:4, u:2, s:3 }, 'score', now + 1000);
+assert('appends without rewriting the past',                      uh2.length === 3 && uh1.length === 2 && eq(uh2.slice(0, 2), uh1));
+assert('same value is logged as confirmed; no new bricks → 0',    uh2[2].from === 2 && uh2[2].to === 2 && uh2[2].bricks === 0);
+assert('loading an older task adds no history (no false edits to sync)', !('urgencyLog' in S.migrateTask({ id:S.uid(), name:'x', i:2, u:2, s:2, createdAt:ago(3) })));
+assert('history survives load, save and export',                  eq(S.serializeTask(S.migrateTask({ ...uh, id:S.uid(), urgencyLog:uh1 })).urgencyLog, uh1));
 
 // ─── urgencyAgeLabel (slipping badge, §4.5) ─────────────────────────────────
 console.log('\nurgencyAgeLabel');

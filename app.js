@@ -253,8 +253,9 @@ function panelTriageDelete() {
 
 // New tasks start their urgency clock now — also when triaged from an older inbox item (§5.4)
 function makeTask(id, name, i, u, s, note, createdAt) {
-  const sc = calcScore(i, u, s);
-  return { id, name, i, u, s, sc, tier:getTier(sc), done:false, bricks:[], planned:[], createdAt, urgencySetAt:Date.now(), doneAt:null, views:[], edits:[], note };
+  const sc = calcScore(i, u, s), now = Date.now();
+  return { id, name, i, u, s, sc, tier:getTier(sc), done:false, bricks:[], planned:[], createdAt, urgencySetAt:now,
+           urgencyLog:[{ ts:now, from:null, to:u, i, s, bricks:0, via:'new' }], doneAt:null, views:[], edits:[], note };
 }
 
 function deleteTask(id) {
@@ -283,8 +284,10 @@ function toggleDone(id) {
 function applyNewScore(id, i, u, s) {
   const t = byId(id); if (!t) return;
   commitTask(() => {
+    const now = Date.now();
+    t.urgencyLog = nextUrgencyLog(t, { i, u, s }, u === t.u ? 'score' : 'panel', now);   // before the ratings change
     t.i = i; t.u = u; t.s = s; t.sc = calcScore(i, u, s); t.tier = getTier(t.sc);
-    t.urgencySetAt = Date.now();
+    t.urgencySetAt = now;
     if (!t.edits) t.edits = []; t.edits.push(Date.now());
   });
   render();
@@ -1139,10 +1142,14 @@ function segRate(axis, v) {
   const t = byId(activeId); if (!t) return;
   const same = t[axis] === v;
   if (same && axis !== 'u') return;           // re-tapping Urgency = "still accurate" → restarts its clock
-  const before = { i:t.i, u:t.u, s:t.s, sc:t.sc, tier:t.tier, urgencySetAt:t.urgencySetAt, edits:[...(t.edits || [])] };
+  const before = { i:t.i, u:t.u, s:t.s, sc:t.sc, tier:t.tier, urgencySetAt:t.urgencySetAt, urgencyLog:t.urgencyLog, edits:[...(t.edits || [])] };
   commitTask(() => {
+    if (axis === 'u') {
+      const now = Date.now();
+      t.urgencyLog = nextUrgencyLog(t, { i:t.i, u:v, s:t.s }, 'panel', now);   // before the rating changes; Undo restores it
+      t.urgencySetAt = now;
+    }
     t[axis] = v; t.sc = calcScore(t.i, t.u, t.s); t.tier = getTier(t.sc);
-    if (axis === 'u') t.urgencySetAt = Date.now();
     if (!t.edits) t.edits = []; t.edits.push(Date.now());
   });
   render();
