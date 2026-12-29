@@ -1281,9 +1281,10 @@ function wordsHtml(t) {
 }
 
 function saidHtml(t) {
-  if (currentMode !== 'balanced') return wordsHtml(t);
-  const sim = SIM_WORDS[t.s].toLowerCase();
-  return LEAD_SAID(IMP_WORDS[t.i].toLowerCase(), t.u, isHeavy(t) ? `<b>${sim}</b>` : sim);
+  const active = MODE_AXIS[currentMode];
+  const word = (k, w) => k === active ? `<span class="said-on">${w}</span>` : k === 's' && isHeavy(t) ? `<b>${w}</b>` : w;
+  const [start, urg] = URG_SAID[t.u];
+  return LEAD_SAID(word('i', IMP_WORDS[t.i].toLowerCase()), word('s', SIM_WORDS[t.s].toLowerCase()), start, word('u', urg));
 }
 
 // Desktop: the badge opens the rating. Phone: the whole row opens the task, so it is only a label.
@@ -1333,8 +1334,8 @@ function leadHtml(t) {
        </div>`;
   return `<section class="lead${isHeavy(t) ? ' is-heavy' : ''}" data-task-id="${t.id}">
     <div class="lead-body">
-      <p class="lead-kicker">${movedToday(t) ? MOVED_TODAY : MODE_UI[currentMode].kicker}</p>
       <h1 class="lead-name"><button data-action="open-panel" data-id="${t.id}">${esc(t.name)}</button></h1>
+      ${movedToday(t) ? `<p class="lead-moved">${MOVED_TODAY}</p>` : ''}
       <p class="lead-said">${saidHtml(t)}${slipBadgeHtml(t)}</p>
       ${actions}
     </div>

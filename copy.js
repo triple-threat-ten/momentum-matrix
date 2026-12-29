@@ -31,20 +31,21 @@ const TIDY_LOOK     = (n) => `A fresh look, ${n}`;   // ratings past their horiz
 const NEW_TASK      = 'New task';
 
 // ─── Modes ───────────────────────────────────────────────────────────────────
-// kicker: sentence above number 1 · order: the line above the list
+// order: the line above the list. Number 1 has no line of its own above the name (F-014)
 const MODE_UI = {
-  balanced: { kicker:'You already made the call. This one first.', order:'' },
-  quick:    { name:'Quick wins', kicker:'Something easy, to get moving', order:'Easiest first.' },
-  zone:     { name:'Stay ahead', kicker:'Before it gets pressing',       order:'Most pressing first.' },
-  focus:    { name:'Focus time', kicker:'The one that matters most',     order:'Biggest first.' },
+  balanced: { order:'' },
+  quick:    { name:'Quick wins', order:'Easiest first.' },
+  zone:     { name:'Stay ahead', order:'Most pressing first.' },
+  focus:    { name:'Focus time', order:'Biggest first.' },
 };
 const MOVED_TODAY  = 'Moved forward today.';
 const HEAVY_LINE   = (n) => `${n} of your top 5 are heavy.`;
 
 // ─── Number 1 ────────────────────────────────────────────────────────────────
-// The user's own ratings, as a sentence. Simplicity arrives as HTML: "heavy" is bold.
-const URG_SAID     = ['', 'it’s for someday', 'it can wait its turn', 'it’s coming up soon', 'it’s for today'];
-const LEAD_SAID    = (imp, u, simHtml) => `You said it’s ${imp} and ${simHtml}, and ${URG_SAID[u]}.`;
+// The user's own ratings, as a sentence, the same in every mode. The words arrive as HTML:
+// "heavy" is bold, and in a mode the word that sorts the list is highlighted.
+const URG_SAID     = [['', ''], ['it’s for', 'someday'], ['it can', 'wait its turn'], ['it’s', 'coming up soon'], ['it’s for', 'today']];
+const LEAD_SAID    = (impHtml, simHtml, urgStart, urgHtml) => `You said it’s ${impHtml} and ${simHtml}, and ${urgStart} ${urgHtml}.`;
 const CANT_WAIT    = 'Can’t wait';
 const HERO_CTA     = 'I’m on it';
 const HERO_DONE    = 'Done';
