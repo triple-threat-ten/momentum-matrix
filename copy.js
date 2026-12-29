@@ -219,6 +219,7 @@ const SYNC_DELETE_BTN     = 'delete my cloud data';
 const SYNC_DELETE_OK      = 'Delete';
 const SYNC_DELETE_CONFIRM = (email) => `Delete the account ${email} and everything it stores online? This can’t be undone. A backup file downloads first. Your tasks stay on this device, but your devices stop syncing.`;
 const SYNC_DELETED        = 'Your cloud data is deleted. Your tasks are still on this device.';
+const SYNC_ACCOUNT_GONE   = 'Your cloud data was deleted from another device. Your tasks are still here, but this device no longer syncs.';
 const SYNC_DELETE_FAILED  = '⚠ Could not delete your cloud data. Nothing was changed. Try again in a moment.';
 const SYNC_DELETE_OFFLINE = '⚠ Sync needs to be up to date first. Check your connection, then try again.';
 const IMPORT_SYNC_NOTE    = ' You’re signed in, so they’ll be replaced on all your devices.';

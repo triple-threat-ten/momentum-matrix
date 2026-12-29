@@ -165,6 +165,7 @@ const Sync = (() => {
         const keep = new Set();
         const error = await sendRows(rows);
         if (error && isNetworkError(error)) throw error;
+        if (error && error.code === '23503' && await accountGone()) return;   // no such user any more
         if (error) {
           // A row was refused. Retry one by one so a single refusal never blocks the rest.
           for (const row of rows) {
@@ -249,11 +250,26 @@ const Sync = (() => {
       const fetched = {};
       for (const kind of KINDS) fetched[kind] = await fetchRows(kind, ls.get(K.cursor[kind], null));
       if (!ready()) return;   // signed out while the request was in flight
+      // The overlap always re-reads the last known row. If nothing at all comes back,
+      // the cloud was emptied: check whether the account still exists.
+      const hadRows = KINDS.some(kind => ls.get(K.cursor[kind], null));
+      if (hadRows && KINDS.every(kind => !fetched[kind].length) && await accountGone()) return;
+      if (!ready()) return;
       if (applyRows(fetched)) afterMerge();
       persist();
       lastError = null; ls.set(K.lastOk, Date.now());
     } catch (e) { if (user) fail(e, 'pull'); }
     finally { pulling = false; renderStatus(); }
+  }
+
+  // "Delete my cloud data" was used on another device. The server is asked explicitly, so
+  // an outage or an empty answer is never mistaken for a deletion. Tasks stay here.
+  async function accountGone() {
+    const { error } = await client.auth.getUser();
+    if (!error || error.code !== 'user_not_found' || !ready()) return false;
+    detach(); ls.del(K.email); renderStatus();
+    showStorageToast(SYNC_ACCOUNT_GONE);
+    return true;
   }
 
   // Merge fetched rows and move the cursors. Returns true if local state changed.

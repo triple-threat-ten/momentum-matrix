@@ -1,6 +1,6 @@
 // HALO° — Service Worker
 // Bump CACHE_NAME on every deploy to force cache refresh for returning users.
-const CACHE_NAME = 'halo-v26.2-b5';
+const CACHE_NAME = 'halo-v26.2-b6';
 
 const STATIC_FILES = [
   './',
