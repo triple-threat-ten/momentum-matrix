@@ -32,8 +32,8 @@ const Sync = (() => {
     cursor:  { task: 'mm_sync_cursor_task', inbox: 'mm_sync_cursor_inbox' },  // server updated_at of the last pulled row
     lastOk:  'mm_sync_last_ok',
     auth:    'mm_sync_auth',        // supabase session storage key
-    demoIds: 'mm_demo_ids',         // demo tasks seeded by builds before v26.2 build ③d
-    local:   'mm_local_only',       // chose to use the app without an account
+    demoIds: 'mm_demo_ids',         // no longer used, removed at start
+    local:   'mm_local_choice',     // the user chose to go on without an account
     pending: 'mm_sync_pending',     // { email, at } — a code was sent, waiting to be typed
     premerge:'mm_backup_pre_merge', // second copy of the merge backup, in case the download is blocked
   };
@@ -269,7 +269,7 @@ const Sync = (() => {
   async function accountGone() {
     const { error } = await client.auth.getUser();
     if (!error || error.code !== 'user_not_found' || !ready()) return false;
-    ls.set(K.local, true); detach(); ls.del(K.email); renderStatus();
+    detach(); ls.del(K.email); renderStatus();
     showStorageToast(SYNC_ACCOUNT_GONE);
     return true;
   }
@@ -425,8 +425,9 @@ const Sync = (() => {
   }
 
   // ─── first opening ────────────────────────────────────────────────────────
-  // Shown while this device has nothing, no account, and no "without an account" choice.
-  const welcomeNeeded = () => !linkedUserId() && !ls.get(K.local, false) && !tasks.length && !inbox.length;
+  // The homepage for anyone not signed in, unless they chose to go on without an account.
+  // Tasks already on the device are untouched behind it.
+  const welcomeNeeded = () => !linkedUserId() && !ls.get(K.local, false);
 
   function renderWelcome() {
     const show = welcomeNeeded(), w = g('welcome');
@@ -438,21 +439,30 @@ const Sync = (() => {
     if (!show) return;
     closePanel();
     g('welcomeBusy').classList.toggle('hidden', !busy);
+    const n = tasks.length, m = inbox.length;
+    g('btnWelcomeLocal').textContent  = n || m ? WELCOME_CONTINUE : WELCOME_LOCAL;
+    g('welcomeLocalHint').textContent = n || m ? WELCOME_CONTINUE_HINT(_syncCount({ tasks: n, inbox: m }), n + m) : WELCOME_LOCAL_HINT;
   }
 
-  function useLocally() { ls.set(K.local, true); ls.del(K.pending); renderStatus(); openCapture(); }
+  function useLocally() { ls.set(K.local, true); ls.del(K.pending); renderStatus(); if (!tasks.length && !inbox.length) openCapture(); }
 
   // The device was emptied (sign out, reset): back to the first screen.
   function cleared() { ls.del(K.local); renderStatus(); }
 
-  // Earlier builds filled a new device with demo tasks. If they're all it holds, drop them.
+  // Earlier builds filled a new device with demo tasks. Remove the ones nobody touched.
+  // (On a signed-in device they're left alone: that would delete them everywhere.)
   function dropDemoTasks() {
-    if (linkedUserId() || !localStorage.getItem(K.demoIds)) return;
-    const own = ownItems();
-    if (!tasks.length || own.task.length || own.inbox.length) return;
-    if (timerTaskId) timerStopSilent();
-    tasks = []; rebuildTaskMap(); ls.del(K.demoIds); save(); render();
+    ls.del(K.demoIds);
+    if (linkedUserId() || !tasks.some(isDemo)) return;
+    if (timerTaskId && isDemo(byId(timerTaskId))) timerStopSilent();
+    tasks = tasks.filter(t => !isDemo(t)); rebuildTaskMap(); save(); render();
   }
+
+  // Recognised by content: exact name and ratings, and never changed since. Ids aren't
+  // enough, because demo tasks may have been through an account and come back.
+  const DEMO = { 'Fix critical prod bug': '4,4,3', 'Investor deck final pass': '4,3,4', 'Architecture review doc': '3,3,2', 'Research competitor pricing': '3,2,3', 'Write Q2 OKR update': '3,3,3' };
+  const isDemo = t => !!t && DEMO[t.name] === `${t.i},${t.u},${t.s}` && !t.done && !t.note &&
+                      !t.edits.length && !t.bricks.length && !t.planned.length && (t.urgencyLog || []).length <= 1;
 
   const sameEmail = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 
@@ -483,15 +493,8 @@ const Sync = (() => {
     await firstSignIn();
   }
 
-  const DEMO_NAMES = ['Fix critical prod bug', 'Investor deck final pass', 'Architecture review doc', 'Research competitor pricing', 'Write Q2 OKR update'];
-
-  // What this device holds of its own. Demo tasks don't count until they're touched.
-  function ownItems() {
-    const demo = new Set(ls.get(K.demoIds, [])), names = new Set(DEMO_NAMES);
-    const untouched = t => demo.has(t.id) && names.has(t.name) && !t.done && !t.note &&
-                           !t.edits.length && !t.bricks.length && !t.planned.length;
-    return { task: tasks.filter(t => !untouched(t)), inbox: [...inbox] };
-  }
+  // What this device holds of its own.
+  function ownItems() { return { task: tasks.filter(t => !isDemo(t)), inbox: [...inbox] }; }
 
   // Spec §3. Empty account → upload. Nothing of its own here → download.
   // Both sides have items → the user chooses.
@@ -594,7 +597,7 @@ const Sync = (() => {
 
   function linkTo(u) {
     unlink();
-    ls.set(K.user, u.id); [K.demoIds, K.local, K.pending].forEach(k => ls.del(k));
+    ls.set(K.user, u.id); [K.local, K.pending].forEach(k => ls.del(k));
     persist();
   }
 
@@ -634,7 +637,7 @@ const Sync = (() => {
       clearTimeout(pushTimer);
       const { error } = await client.rpc('delete_my_account');
       if (error) { console.warn('[HALO sync] delete account failed:', error); showStorageToast(SYNC_DELETE_FAILED); return; }
-      ls.set(K.local, true); detach(); ls.del(K.email);
+      detach(); ls.del(K.email);
       renderStatus();
       showStorageToast(SYNC_DELETED);
     }, SYNC_DELETE_OK);
@@ -691,7 +694,6 @@ const Sync = (() => {
     set('welcomeTitle', WELCOME_TITLE); set('welcomeText', WELCOME_TEXT); set('welcomeBusy', WELCOME_BUSY);
     set('welcomeEmailLabel', WELCOME_EMAIL); set('btnWelcomeSend', WELCOME_SEND); set('welcomeSendHint', WELCOME_SEND_HINT);
     set('btnWelcomeVerify', WELCOME_VERIFY); set('btnWelcomeBack', WELCOME_BACK);
-    set('btnWelcomeLocal', WELCOME_LOCAL); set('welcomeLocalHint', WELCOME_LOCAL_HINT);
     g('welcomeCode').placeholder = SYNC_CODE_PH;
     g('btnWelcomeBack').addEventListener('click', () => showEmailForm(FORMS.welcome));
     g('btnWelcomeLocal').addEventListener('click', useLocally);

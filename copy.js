@@ -216,6 +216,8 @@ const WELCOME_BACK       = 'Use another email or get a new code';
 const WELCOME_BUSY       = 'Signing you in…';
 const WELCOME_LOCAL      = 'Try it without an account';
 const WELCOME_LOCAL_HINT = 'Your tasks stay on this device only, and some browsers erase them if you don’t come back for a while.';
+const WELCOME_CONTINUE   = 'Continue without an account';
+const WELCOME_CONTINUE_HINT = (what, n) => `You have ${what} on this device. ${n === 1 ? 'It stays' : 'They stay'} here only, and some browsers erase ${n === 1 ? 'it' : 'them'} if you don’t come back for a while.`;
 // First sign-in on a device that already has its own tasks. Buttons: [label, explanation]
 const _syncCount = ({ tasks, inbox }) => {
   const t = `${tasks} task${tasks === 1 ? '' : 's'}`, i = `${inbox} inbox item${inbox === 1 ? '' : 's'}`;
