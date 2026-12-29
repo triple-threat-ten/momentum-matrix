@@ -1281,10 +1281,10 @@ function wordsHtml(t) {
 }
 
 function saidHtml(t) {
-  const active = MODE_AXIS[currentMode];
-  const word = (k, w) => k === active ? `<span class="said-on">${w}</span>` : k === 's' && isHeavy(t) ? `<b>${w}</b>` : w;
-  const [start, urg] = URG_SAID[t.u];
-  return LEAD_SAID(word('i', IMP_WORDS[t.i].toLowerCase()), word('s', SIM_WORDS[t.s].toLowerCase()), start, word('u', urg));
+  const imp = IMP_WORDS[t.i].toLowerCase(), urg = URG_WORDS[t.u].toLowerCase(), sim = SIM_WORDS[t.s].toLowerCase();
+  const axis = MODE_AXIS[currentMode];
+  if (axis) return LEAD_MEANS(`<span class="said-on">${{ i: imp, u: urg, s: sim }[axis]}</span>`, LEVEL_MEANS[axis][t[axis]]);
+  return LEAD_SAID(imp, isHeavy(t) ? `<b>${sim}</b>` : sim, t.u);
 }
 
 // Desktop: the badge opens the rating. Phone: the whole row opens the task, so it is only a label.

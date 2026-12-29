@@ -42,10 +42,17 @@ const MOVED_TODAY  = 'Moved forward today.';
 const HEAVY_LINE   = (n) => `${n} of your top 5 are heavy.`;
 
 // ─── Number 1 ────────────────────────────────────────────────────────────────
-// The user's own ratings, as a sentence, the same in every mode. The words arrive as HTML:
-// "heavy" is bold, and in a mode the word that sorts the list is highlighted.
-const URG_SAID     = [['', ''], ['it’s for', 'someday'], ['it can', 'wait its turn'], ['it’s', 'coming up soon'], ['it’s for', 'today']];
-const LEAD_SAID    = (impHtml, simHtml, urgStart, urgHtml) => `You said it’s ${impHtml} and ${simHtml}, and ${urgStart} ${urgHtml}.`;
+// Balanced: the three ratings as one sentence. Words arrive as HTML ("heavy" is bold).
+const URG_SAID     = ['', 'it’s for someday', 'it can wait its turn', 'it’s coming up soon', 'it’s for today'];
+const LEAD_SAID    = (imp, simHtml, u) => `You said it’s ${imp} and ${simHtml}, and ${URG_SAID[u]}.`;
+// In a mode: the exact label of the axis that sorts the list, then what that level means (F-014).
+const LEAD_MEANS   = (labelHtml, meaning) => `You said ${labelHtml}. ${meaning}`;
+// One sentence per level (spec §4.2). Also for the rating screen (v27 step 2).
+const LEVEL_MEANS  = {
+  i: ['', 'Skip it and nobody notices.', 'Good to have, cheap to skip.', 'Skipping it would set you back.', 'Skipping it would do real damage.'],
+  u: ['', 'No rush at all. It can rest.', 'It can wait its turn.', 'Not right away, but coming up.', 'It can’t wait.'],
+  s: ['', 'Needs a clear head and time.', 'Something to figure out first.', 'You know the first step.', 'You could start now, even tired.'],
+};
 const CANT_WAIT    = 'Can’t wait';
 const HERO_CTA     = 'I’m on it';
 const HERO_DONE    = 'Done';
