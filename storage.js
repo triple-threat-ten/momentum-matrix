@@ -159,7 +159,7 @@ function exportData() {
     { type:'application/json' }
   ));
   Object.assign(document.createElement('a'), { href:url, download:`halo-${new Date().toISOString().slice(0,10)}.json` }).click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);   // Safari on iPhone asks first: the file must still exist when you accept
 }
 
 function importData(event) {
@@ -172,7 +172,7 @@ function importData(event) {
       const importedTasks = Array.isArray(payload) ? payload : (payload.tasks || []);
       const importedInbox = Array.isArray(payload) ? []      : (payload.inbox  || []);
       if (!importedTasks.length && !importedInbox.length) { alert('Nothing to import — file appears empty or unrecognised.'); return; }
-      const msg = `Import ${importedTasks.length} task(s) and ${importedInbox.length} inbox item(s)? This will replace your current tasks.`;
+      const msg = `Import ${importedTasks.length} task(s) and ${importedInbox.length} inbox item(s)? This will replace your current tasks.${typeof Sync !== 'undefined' && Sync.linked() ? IMPORT_SYNC_NOTE : ''}`;
       mmConfirm(msg, () => {
         tasks = importedTasks.map(migrateTask);
         inbox = importedInbox; activeId = null;

@@ -40,11 +40,11 @@ const ORB_MAX_R  = 38;
 const g = id => document.getElementById(id);
 
 // In-app confirm — replaces native confirm() which some browsers suppress
-function mmConfirm(message, onOk) {
+function mmConfirm(message, onOk, okLabel = 'Confirm') {
   const overlay = g('confirmOverlay');
   g('confirmMessage').textContent = message;
   overlay.classList.remove('hidden');
-  const ok     = g('confirmOk');
+  const ok     = g('confirmOk'); ok.textContent = okLabel;
   const cancel = g('confirmCancel');
   function close() {
     overlay.classList.add('hidden');
@@ -202,6 +202,23 @@ function _openPanelTriageCard() {
   openModal('overlay');
   openPanelTab('score');
   setTimeout(() => { const el = g('pNameInput'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 60);
+}
+
+// v26.2: after a sync, drop queue entries another device already triaged or deleted.
+// If the open card is one of them, move on, so it can't be added a second time.
+function triageAfterMerge() {
+  if (panelMode !== 'triage') return;
+  const current = panelTriageQueue[panelTriageIdx];
+  panelTriageQueue = panelTriageQueue.map(q => inbox.find(t => t.id === q.id)).filter(Boolean);
+  const idx = current ? panelTriageQueue.findIndex(q => q.id === current.id) : -1;
+  if (idx >= 0) {
+    panelTriageIdx = idx;
+    g('panelTriageProgress').textContent = panelTriageQueue.length > 1 ? `${idx + 1} of ${panelTriageQueue.length}` : '';
+    return;
+  }
+  showStorageToast(TRIAGE_HANDLED_ELSEWHERE);
+  if (panelTriageQueue.length) { panelTriageIdx = Math.min(panelTriageIdx, panelTriageQueue.length - 1); _openPanelTriageCard(); }
+  else closePanel();
 }
 
 function addTaskFromPanel() {
@@ -1758,15 +1775,17 @@ window.addEventListener('resize', updateHeaderOffset);
 load();
 rebuildTaskMap();
 
+// Name, I, U, S, age in days — sync.js also reads the names to recognise untouched demo tasks
+const DEMO_TASKS = [
+  ['Fix critical prod bug',       4,4,3,2],
+  ['Investor deck final pass',    4,3,4,1],
+  ['Architecture review doc',     3,3,2,10],
+  ['Research competitor pricing', 3,2,3,16],
+  ['Write Q2 OKR update',         3,3,3,3],
+];
 if (!tasks.length) {
   const now=Date.now();
-  tasks=[
-    ['Fix critical prod bug',      4,4,3,now-2*DAY_MS],
-    ['Investor deck final pass',    4,3,4,now-1*DAY_MS],
-    ['Architecture review doc',     3,3,2,now-10*DAY_MS],
-    ['Research competitor pricing', 3,2,3,now-16*DAY_MS],
-    ['Write Q2 OKR update',         3,3,3,now-3*DAY_MS],
-  ].map(([name,i,u,s,createdAt])=>makeTask(uid(),name,i,u,s,'',createdAt));
+  tasks=DEMO_TASKS.map(([name,i,u,s,days])=>makeTask(uid(),name,i,u,s,'',now-days*DAY_MS));
   // v26.2: remembered so a first sign-in can tell demo tasks from real ones
   try { localStorage.setItem('mm_demo_ids', JSON.stringify(tasks.map(t => t.id))); } catch(e) {}
   rebuildTaskMap();

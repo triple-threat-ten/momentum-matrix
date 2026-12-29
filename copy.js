@@ -195,12 +195,34 @@ const SYNC_STATUS = {
   offline:          (n) => `Offline · ${n} change${n === 1 ? '' : 's'} waiting`,
   offlineIdle:      'Offline',
   paused:           (n) => n ? `Sync paused · ${n} change${n === 1 ? '' : 's'} waiting` : 'Sync paused',
+  expired:          (n) => n ? `Signed out · ${n} change${n === 1 ? '' : 's'} waiting` : 'Signed out',
   signedOutWaiting: (n) => n ? `Signing in… · ${n} change${n === 1 ? '' : 's'} waiting` : 'Signing in…',
 };
 const SYNC_ERROR_TOAST  = '⚠ Sync is paused. Your changes are safe on this device and will sync later.';
 const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in email. Check your connection and try again.';
 const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen HALO°.';
-const SYNC_MERGE_LATER  = 'This device already has its own tasks, and your account has tasks too. A backup was downloaded and nothing was changed. Merging arrives in the next update.';
+const SYNC_EXPIRED      = '⚠ You’re signed out of sync. Your changes are safe here: sign in again from the ··· menu to send them.';
+const SYNC_SIGNIN_AGAIN = '⇅ sign in again';
+const SYNC_OTHER_ACCOUNT = (email) => `⚠ This device syncs with ${email}. Sign out first to use another account.`;
+// First sign-in on a device that already has its own tasks. Buttons: [label, explanation]
+const _syncCount = ({ tasks, inbox }) => {
+  const t = `${tasks} task${tasks === 1 ? '' : 's'}`, i = `${inbox} inbox item${inbox === 1 ? '' : 's'}`;
+  return !inbox ? t : !tasks ? i : `${t} and ${i}`;
+};
+const SYNC_MERGE_TITLE   = 'Which tasks should this device keep?';
+const SYNC_MERGE_TEXT    = (here, account) => `This device has ${_syncCount(here)}. Your account has ${_syncCount(account)}. Finished tasks are counted too. A backup of this device downloads first.`;
+const SYNC_MERGE_USE     = ['Use my account’s tasks', 'Recommended. Replaces what’s on this device.'];
+const SYNC_MERGE_ADD     = ['Add this device’s tasks to my account', 'Keeps both. You may need to remove a few duplicates.'];
+const SYNC_MERGE_LATER   = ['Not now', ''];
+const SYNC_MERGE_SKIPPED = 'Nothing was changed. This device isn’t syncing.';
+const SYNC_DELETE_BTN     = 'delete my cloud data';
+const SYNC_DELETE_OK      = 'Delete';
+const SYNC_DELETE_CONFIRM = (email) => `Delete the account ${email} and everything it stores online? This can’t be undone. A backup file downloads first. Your tasks stay on this device, but your devices stop syncing.`;
+const SYNC_DELETED        = 'Your cloud data is deleted. Your tasks are still on this device.';
+const SYNC_DELETE_FAILED  = '⚠ Could not delete your cloud data. Nothing was changed. Try again in a moment.';
+const SYNC_DELETE_OFFLINE = '⚠ Sync needs to be up to date first. Check your connection, then try again.';
+const IMPORT_SYNC_NOTE    = ' You’re signed in, so they’ll be replaced on all your devices.';
+const TRIAGE_HANDLED_ELSEWHERE = 'That one was already handled on another device.';
 const SYNC_SIGNOUT_CONFIRM = (waiting) =>
   (waiting ? `${waiting} change${waiting === 1 ? ' hasn’t' : 's haven’t'} synced yet and will be lost. ` : '') +
   'Sign out and remove synced tasks from this device? A backup file downloads first. Your account keeps everything.';

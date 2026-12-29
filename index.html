@@ -52,6 +52,7 @@
                 <button type="submit" class="btn-hdr-action" id="btnSyncVerify"></button>
               </form>
               <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncSignOut"></button>
+              <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncDelete"></button>
             </div>
             <button class="btn-hdr-action" id="btnExport" title="Download all tasks as a .json backup file">↓ export</button>
             <label class="btn-hdr-action" id="btnImport" title="Restore tasks from a previously exported .json file">
@@ -138,6 +139,17 @@
         <button class="confirm-btn confirm-btn-cancel" id="confirmCancel">Cancel</button>
         <button class="confirm-btn confirm-btn-ok" id="confirmOk">Confirm</button>
       </div>
+    </div>
+  </div>
+
+  <!-- v26.2: first sign-in on a device that already has its own tasks (wired by sync.js) -->
+  <div class="confirm-overlay hidden" id="syncMergeOverlay" role="dialog" aria-modal="true" aria-labelledby="syncMergeTitle" aria-describedby="syncMergeText">
+    <div class="confirm-modal sync-merge">
+      <div class="sync-merge-title" id="syncMergeTitle"></div>
+      <div class="confirm-message" id="syncMergeText"></div>
+      <button class="sync-merge-btn main" id="btnSyncMergeUse"></button>
+      <button class="sync-merge-btn" id="btnSyncMergeAdd"></button>
+      <button class="sync-merge-btn quiet" id="btnSyncMergeLater"></button>
     </div>
   </div>
 
