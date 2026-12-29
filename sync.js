@@ -16,7 +16,7 @@
 // Depends on: supabase-js (CDN, pinned in index.html), storage.js, app.js globals
 // (tasks, inbox, byId, rebuildTaskMap, render, renderMain, closePanel, activeId,
 //  timerTaskId, timerSave, timerStopSilent, mmConfirm, exportData, clearSave,
-//  renderInbox, triageAfterMerge, DEMO_TASKS), copy.js strings.
+//  renderInbox, triageAfterMerge, openCapture), copy.js strings.
 
 const Sync = (() => {
   // Public values — safe in the front end (Row Level Security protects the rows).
@@ -32,7 +32,9 @@ const Sync = (() => {
     cursor:  { task: 'mm_sync_cursor_task', inbox: 'mm_sync_cursor_inbox' },  // server updated_at of the last pulled row
     lastOk:  'mm_sync_last_ok',
     auth:    'mm_sync_auth',        // supabase session storage key
-    demoIds: 'mm_demo_ids',         // written by app.js when it seeds demo tasks
+    demoIds: 'mm_demo_ids',         // demo tasks seeded by builds before v26.2 build ③d
+    local:   'mm_local_only',       // chose to use the app without an account
+    pending: 'mm_sync_pending',     // { email, at } — a code was sent, waiting to be typed
     premerge:'mm_backup_pre_merge', // second copy of the merge backup, in case the download is blocked
   };
   const KINDS      = ['task', 'inbox'];
@@ -44,7 +46,7 @@ const Sync = (() => {
   let client = null, user = null;
   let pushing = false, pulling = false, pushTimer = null, stamp = 0;
   let lastError = null, errorToastShown = false, libMissing = false;
-  let pendingEmail = '', expiredToastShown = false;
+  let pendingEmail = '', expiredToastShown = false, sessionSeen = false;
 
   // ─── small helpers ─────────────────────────────────────────────────────────
   const ls = {
@@ -267,7 +269,7 @@ const Sync = (() => {
   async function accountGone() {
     const { error } = await client.auth.getUser();
     if (!error || error.code !== 'user_not_found' || !ready()) return false;
-    detach(); ls.del(K.email); renderStatus();
+    ls.set(K.local, true); detach(); ls.del(K.email); renderStatus();
     showStorageToast(SYNC_ACCOUNT_GONE);
     return true;
   }
@@ -361,7 +363,7 @@ const Sync = (() => {
   // overwrite each other. Works signed in or not.
   let tabTimer = null;
   function onOtherTab(e) {
-    if (e.key && ![STORAGE_KEY, INBOX_KEY, K.user, K.outbox, K.hashes].includes(e.key)) return;
+    if (e.key && ![STORAGE_KEY, INBOX_KEY, K.local, K.user, K.outbox, K.hashes].includes(e.key)) return;
     clearTimeout(tabTimer);
     tabTimer = setTimeout(() => {
       outbox = ls.get(K.outbox, {}); hashes = ls.get(K.hashes, NO_HASHES());
@@ -370,47 +372,92 @@ const Sync = (() => {
   }
 
   // ─── sign-in / first sign-in / sign-out ──────────────────────────────────
-  async function sendLink(email) {
+  // The same two steps (email, then code) live in the ··· menu and on the welcome screen.
+  const FORMS = {
+    menu:    { form: 'syncForm',    email: 'syncEmail',    send: 'btnSyncSend',    codeForm: 'syncCodeForm',    code: 'syncCode',    hint: 'syncCodeHint',    verify: 'btnSyncVerify' },
+    welcome: { form: 'welcomeForm', email: 'welcomeEmail', send: 'btnWelcomeSend', codeForm: 'welcomeCodeForm', code: 'welcomeCode', hint: 'welcomeCodeHint', verify: 'btnWelcomeVerify' },
+  };
+  const CODE_LIFE_MS = 3600000;   // the emailed code is valid for an hour
+
+  async function sendLink(email, ui) {
     if (!client) { showStorageToast(SYNC_UNAVAILABLE); return; }
-    const btn = g('btnSyncSend'); if (btn) btn.disabled = true;
+    const btn = g(ui.send); btn.disabled = true;
     const { error } = await client.auth.signInWithOtp({
       email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true },
     });
-    if (btn) btn.disabled = false;
+    btn.disabled = false;
     if (error) {
       console.warn('[HALO sync] sign-in email failed:', error);
       const limited = error.status === 429 || /rate limit/i.test(error.message || '');
       showStorageToast(limited ? SYNC_RATE_LIMITED : SYNC_LINK_FAILED);
       return;
     }
-    pendingEmail = email;   // only becomes this device's account once signed in
-    g('syncForm')?.classList.add('hidden');
-    showCodeForm(email);
+    ls.set(K.pending, { email, at: Date.now() });   // phones may reload the page while you read the email
+    showCodeForm(email, ui); g(ui.code).focus();
   }
 
-  function showCodeForm(email) {
-    const f = g('syncCodeForm'); if (!f) return;
-    g('syncCodeHint').textContent = SYNC_CODE_HINT(email);
-    f.classList.remove('hidden');
-    const inp = g('syncCode'); inp.value = ''; inp.focus();
+  function showCodeForm(email, ui) {
+    pendingEmail = email;   // only becomes this device's account once signed in
+    g(ui.form).classList.add('hidden');
+    g(ui.hint).textContent = SYNC_CODE_HINT(email);
+    g(ui.code).value = '';
+    g(ui.codeForm).classList.remove('hidden');
+  }
+
+  function showEmailForm(ui) {
+    ls.del(K.pending); pendingEmail = '';
+    g(ui.codeForm).classList.add('hidden'); g(ui.form).classList.remove('hidden');
+    const inp = g(ui.email); if (!inp.value) inp.value = ls.get(K.email, ''); inp.focus();
   }
 
   // The same email carries a code and a link. The code signs in *this* browser,
   // whichever app opened the email.
-  async function verifyCode(code) {
+  async function verifyCode(code, ui) {
     const email = pendingEmail;
     if (!client || !email) return;
-    const btn = g('btnSyncVerify'); if (btn) btn.disabled = true;
+    const btn = g(ui.verify); btn.disabled = true;
     const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
-    if (btn) btn.disabled = false;
-    if (error) { console.warn('[HALO sync] code refused:', error); showStorageToast(SYNC_CODE_INVALID); return; }
-    g('syncCodeForm')?.classList.add('hidden');
+    btn.disabled = false;
+    if (error) { console.warn('[HALO sync] code refused:', error); showStorageToast(isNetworkError(error) ? SYNC_LINK_FAILED_VERIFY : SYNC_CODE_INVALID); return; }
+    ls.del(K.pending);
+    g(ui.codeForm).classList.add('hidden'); if (ui === FORMS.welcome) g(ui.form).classList.remove('hidden');
     // onAuthStateChange(SIGNED_IN) takes over from here (first sign-in / sync)
+  }
+
+  // ─── first opening ────────────────────────────────────────────────────────
+  // Shown while this device has nothing, no account, and no "without an account" choice.
+  const welcomeNeeded = () => !linkedUserId() && !ls.get(K.local, false) && !tasks.length && !inbox.length;
+
+  function renderWelcome() {
+    const show = welcomeNeeded(), w = g('welcome');
+    // Coming from the email link, or fetching the account's tasks
+    const busy = !!user || (!!client && !sessionSeen && /access_token=/.test(location.hash));
+    w.classList.toggle('hidden', !show);
+    w.classList.toggle('is-busy', busy);
+    ['header', 'main', '#modeBar'].forEach(q => { const el = document.querySelector(q); if (el) el.inert = show; });
+    if (!show) return;
+    closePanel();
+    g('welcomeBusy').classList.toggle('hidden', !busy);
+  }
+
+  function useLocally() { ls.set(K.local, true); ls.del(K.pending); renderStatus(); openCapture(); }
+
+  // The device was emptied (sign out, reset): back to the first screen.
+  function cleared() { ls.del(K.local); renderStatus(); }
+
+  // Earlier builds filled a new device with demo tasks. If they're all it holds, drop them.
+  function dropDemoTasks() {
+    if (linkedUserId() || !localStorage.getItem(K.demoIds)) return;
+    const own = ownItems();
+    if (!tasks.length || own.task.length || own.inbox.length) return;
+    if (timerTaskId) timerStopSilent();
+    tasks = []; rebuildTaskMap(); ls.del(K.demoIds); save(); render();
   }
 
   const sameEmail = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 
   async function onSession(session) {
+    sessionSeen = true;
     if (!session) {
       user = null; renderStatus();
       if (expired() && !expiredToastShown) { expiredToastShown = true; showStorageToast(SYNC_EXPIRED); }
@@ -436,9 +483,11 @@ const Sync = (() => {
     await firstSignIn();
   }
 
+  const DEMO_NAMES = ['Fix critical prod bug', 'Investor deck final pass', 'Architecture review doc', 'Research competitor pricing', 'Write Q2 OKR update'];
+
   // What this device holds of its own. Demo tasks don't count until they're touched.
   function ownItems() {
-    const demo = new Set(ls.get(K.demoIds, [])), names = new Set(DEMO_TASKS.map(d => d[0]));
+    const demo = new Set(ls.get(K.demoIds, [])), names = new Set(DEMO_NAMES);
     const untouched = t => demo.has(t.id) && names.has(t.name) && !t.done && !t.note &&
                            !t.edits.length && !t.bricks.length && !t.planned.length;
     return { task: tasks.filter(t => !untouched(t)), inbox: [...inbox] };
@@ -459,6 +508,8 @@ const Sync = (() => {
     if (!alive('task') && !alive('inbox')) {
       linkTo(user);
       save();          // everything is "new" to the empty hash map → stamped and queued
+      renderStatus();
+      if (!tasks.length && !inbox.length) openCapture();   // brand new: straight to "What's on your mind?"
       await push();
     } else if (!own.task.length && !own.inbox.length) {
       useAccount(cloud);
@@ -543,7 +594,7 @@ const Sync = (() => {
 
   function linkTo(u) {
     unlink();
-    ls.set(K.user, u.id); ls.del(K.demoIds);
+    ls.set(K.user, u.id); [K.demoIds, K.local, K.pending].forEach(k => ls.del(k));
     persist();
   }
 
@@ -583,7 +634,7 @@ const Sync = (() => {
       clearTimeout(pushTimer);
       const { error } = await client.rpc('delete_my_account');
       if (error) { console.warn('[HALO sync] delete account failed:', error); showStorageToast(SYNC_DELETE_FAILED); return; }
-      detach(); ls.del(K.email);
+      ls.set(K.local, true); detach(); ls.del(K.email);
       renderStatus();
       showStorageToast(SYNC_DELETED);
     }, SYNC_DELETE_OK);
@@ -615,6 +666,7 @@ const Sync = (() => {
     const who = g('syncWho');
     if (who) { const email = ls.get(K.email, ''); who.textContent = signedIn && email ? email : ''; who.classList.toggle('hidden', !(signedIn && email)); }
     if (signedIn && !again) { g('syncForm')?.classList.add('hidden'); g('syncCodeForm')?.classList.add('hidden'); }
+    renderWelcome();
   }
 
   function wireMenu() {
@@ -624,17 +676,25 @@ const Sync = (() => {
     set('btnSyncVerify', SYNC_VERIFY_BTN);
     const cd = g('syncCode'); if (cd) cd.placeholder = SYNC_CODE_PH;
     g('btnSyncSignIn')?.addEventListener('click', () => {
-      const f = g('syncForm'); f.classList.toggle('hidden'); g('syncCodeForm')?.classList.add('hidden');
-      const inp = g('syncEmail'); if (!inp.value) inp.value = ls.get(K.email, ''); inp.focus();
+      if (g('syncForm').classList.contains('hidden')) showEmailForm(FORMS.menu); else g('syncForm').classList.add('hidden');
     });
-    g('syncForm')?.addEventListener('submit', e => {
-      e.preventDefault();
-      const email = g('syncEmail').value.trim(); if (email) sendLink(email);
-    });
-    g('syncCodeForm')?.addEventListener('submit', e => {
-      e.preventDefault();
-      const code = g('syncCode').value.replace(/\D/g, ''); if (code.length >= 6) verifyCode(code);
-    });
+    for (const ui of Object.values(FORMS)) {
+      g(ui.form).addEventListener('submit', e => {
+        e.preventDefault();
+        const email = g(ui.email).value.trim(); if (email) sendLink(email, ui);
+      });
+      g(ui.codeForm).addEventListener('submit', e => {
+        e.preventDefault();
+        const code = g(ui.code).value.replace(/\D/g, ''); if (code.length >= 6) verifyCode(code, ui);
+      });
+    }
+    set('welcomeTitle', WELCOME_TITLE); set('welcomeText', WELCOME_TEXT); set('welcomeBusy', WELCOME_BUSY);
+    set('welcomeEmailLabel', WELCOME_EMAIL); set('btnWelcomeSend', WELCOME_SEND); set('welcomeSendHint', WELCOME_SEND_HINT);
+    set('btnWelcomeVerify', WELCOME_VERIFY); set('btnWelcomeBack', WELCOME_BACK);
+    set('btnWelcomeLocal', WELCOME_LOCAL); set('welcomeLocalHint', WELCOME_LOCAL_HINT);
+    g('welcomeCode').placeholder = SYNC_CODE_PH;
+    g('btnWelcomeBack').addEventListener('click', () => showEmailForm(FORMS.welcome));
+    g('btnWelcomeLocal').addEventListener('click', useLocally);
     g('btnSyncSignOut')?.addEventListener('click', signOut);
     g('btnSyncDelete')?.addEventListener('click', deleteCloudData);
     // Opening the menu refreshes the status line, and checks for news at the same time
@@ -649,6 +709,11 @@ const Sync = (() => {
   function start() {
     wireMenu();
     window.addEventListener('storage', onOtherTab);
+    dropDemoTasks();
+    g('welcomeEmail').value = ls.get(K.email, '');
+    // The page was reloaded between the email and the code: go back to the code step
+    const sent = ls.get(K.pending, null);
+    if (sent && Date.now() - sent.at < CODE_LIFE_MS) showCodeForm(sent.email, welcomeNeeded() ? FORMS.welcome : FORMS.menu);
     // First launch after an earlier v26.2 build: the inbox starts syncing now
     if (linkedUserId() && hashes.v !== 2) save();
     if (!window.supabase || !window.supabase.createClient) {
@@ -672,5 +737,5 @@ const Sync = (() => {
     renderStatus();
   }
 
-  return { start, onSave, detach, sync, status: statusText, linked: () => !!linkedUserId() };
+  return { start, onSave, detach, cleared, sync, status: statusText, linked: () => !!linkedUserId() };
 })();

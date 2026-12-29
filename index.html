@@ -142,6 +142,32 @@
     </div>
   </div>
 
+  <!-- v26.2: first opening. Shown on a device with no tasks, no account and no "without an account" choice (wired by sync.js) -->
+  <div class="welcome hidden" id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="welcome-card">
+      <div class="wordmark">HALO°</div>
+      <h1 class="welcome-title" id="welcomeTitle"></h1>
+      <p class="welcome-text" id="welcomeText"></p>
+      <p class="welcome-busy hidden" id="welcomeBusy" role="status"></p>
+      <form class="welcome-form" id="welcomeForm">
+        <label for="welcomeEmail" id="welcomeEmailLabel"></label>
+        <input type="email" id="welcomeEmail" autocomplete="email" required>
+        <button type="submit" class="welcome-btn" id="btnWelcomeSend"></button>
+        <p class="welcome-hint" id="welcomeSendHint"></p>
+      </form>
+      <form class="welcome-form hidden" id="welcomeCodeForm">
+        <label for="welcomeCode" id="welcomeCodeHint"></label>
+        <input type="text" id="welcomeCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+        <button type="submit" class="welcome-btn" id="btnWelcomeVerify"></button>
+        <button type="button" class="welcome-link" id="btnWelcomeBack"></button>
+      </form>
+      <div class="welcome-local" id="welcomeLocal">
+        <button type="button" class="welcome-link" id="btnWelcomeLocal"></button>
+        <p class="welcome-hint" id="welcomeLocalHint"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- v26.2: first sign-in on a device that already has its own tasks (wired by sync.js) -->
   <div class="confirm-overlay hidden" id="syncMergeOverlay" role="dialog" aria-modal="true" aria-labelledby="syncMergeTitle" aria-describedby="syncMergeText">
     <div class="confirm-modal sync-merge">

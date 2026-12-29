@@ -151,6 +151,7 @@ function clearSave() {
   tasks = []; inbox = []; activeId = null;
   rebuildTaskMap();
   render(); renderInbox();
+  if (typeof Sync !== 'undefined') Sync.cleared();   // empty again → welcome screen
 }
 
 function exportData() {

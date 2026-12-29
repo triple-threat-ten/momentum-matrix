@@ -1592,7 +1592,7 @@ document.addEventListener('keydown', e => {
     if (captureOpen) { closeCapture(); return; }
     quickInput.blur(); return;
   }
-  if (inInput) return;
+  if (inInput || !g('welcome').classList.contains('hidden')) return;
   if ((e.key==='n'||e.key==='N')&&!activeId&&!doneModalOpen&&!trophyTaskId) {
     e.preventDefault();
     openCapture();
@@ -1775,23 +1775,7 @@ window.addEventListener('resize', updateHeaderOffset);
 load();
 rebuildTaskMap();
 
-// Name, I, U, S, age in days — sync.js also reads the names to recognise untouched demo tasks
-const DEMO_TASKS = [
-  ['Fix critical prod bug',       4,4,3,2],
-  ['Investor deck final pass',    4,3,4,1],
-  ['Architecture review doc',     3,3,2,10],
-  ['Research competitor pricing', 3,2,3,16],
-  ['Write Q2 OKR update',         3,3,3,3],
-];
-if (!tasks.length) {
-  const now=Date.now();
-  tasks=DEMO_TASKS.map(([name,i,u,s,days])=>makeTask(uid(),name,i,u,s,'',now-days*DAY_MS));
-  // v26.2: remembered so a first sign-in can tell demo tasks from real ones
-  try { localStorage.setItem('mm_demo_ids', JSON.stringify(tasks.map(t => t.id))); } catch(e) {}
-  rebuildTaskMap();
-  save();
-}
-
+// A new device starts empty: sync.js shows the welcome screen (no demo tasks since v26.2)
 document.body.dataset.mode = currentMode;   // every launch starts in Balanced
 render();
 renderInbox();

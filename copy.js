@@ -186,6 +186,7 @@ const SYNC_CODE_HINT    = (email) => `Code sent to ${email}. Type it here, in th
 const SYNC_CODE_PH      = '6-digit code';
 const SYNC_VERIFY_BTN   = 'sign in';
 const SYNC_CODE_INVALID = '⚠ That code didn’t work. It may have expired: send a new one.';
+const SYNC_LINK_FAILED_VERIFY = '⚠ Could not check the code. Check your connection and try again.';
 const SYNC_RATE_LIMITED = '⚠ Too many sign-in emails. Wait a minute, then try again.';
 const SYNC_STATUS = {
   off:              'Not signed in',
@@ -204,6 +205,17 @@ const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then 
 const SYNC_EXPIRED      = '⚠ You’re signed out of sync. Your changes are safe here: sign in again from the ··· menu to send them.';
 const SYNC_SIGNIN_AGAIN = '⇅ sign in again';
 const SYNC_OTHER_ACCOUNT = (email) => `⚠ This device syncs with ${email}. Sign out first to use another account.`;
+// First opening
+const WELCOME_TITLE      = 'Know where to start.';
+const WELCOME_TEXT       = 'You decide what matters. HALO° puts your tasks in order and helps you begin.';
+const WELCOME_EMAIL      = 'Your email';
+const WELCOME_SEND       = 'Email me a code';
+const WELCOME_SEND_HINT  = 'No password. Same step whether you’re new or coming back.';
+const WELCOME_VERIFY     = 'Sign in';
+const WELCOME_BACK       = 'Use another email or get a new code';
+const WELCOME_BUSY       = 'Signing you in…';
+const WELCOME_LOCAL      = 'Try it without an account';
+const WELCOME_LOCAL_HINT = 'Your tasks stay on this device only, and some browsers erase them if you don’t come back for a while.';
 // First sign-in on a device that already has its own tasks. Buttons: [label, explanation]
 const _syncCount = ({ tasks, inbox }) => {
   const t = `${tasks} task${tasks === 1 ? '' : 's'}`, i = `${inbox} inbox item${inbox === 1 ? '' : 's'}`;
