@@ -304,6 +304,10 @@ const Sync = (() => {
   function afterMerge() {
     rebuildTaskMap();
     save();   // hashes are already up to date, so onSave() finds nothing new to queue
+    refreshViews();
+  }
+
+  function refreshViews() {
     if (timerTaskId && !byId(timerTaskId)) timerStopSilent();
     if (activeId && !byId(activeId)) closePanel();
     renderInbox();
@@ -316,6 +320,38 @@ const Sync = (() => {
   }
 
   async function sync() { if (pendingCount()) await push(); else await pull(); }
+
+  // ─── when to check for news ───────────────────────────────────────────────
+  // No polling: only when the user comes back to the app, or starts using it again.
+  const IDLE_MS = 15000, LATE_MS = 4000;
+  let lastCheck = 0, lateTimer = null;
+
+  // Coming back: check now, and once more a moment later, because a change made
+  // seconds ago on the other device may still be on its way.
+  function onReturn() {
+    if (!ready()) return;
+    lastCheck = Date.now(); sync();
+    clearTimeout(lateTimer);
+    lateTimer = setTimeout(() => { if (ready() && document.visibilityState === 'visible') sync(); }, LATE_MS);
+  }
+  // Already in front (e.g. desktop open while using the phone): first move, tap or key
+  // after a pause.
+  function onActivity() {
+    if (Date.now() - lastCheck < IDLE_MS || !ready()) return;
+    lastCheck = Date.now(); sync();
+  }
+
+  // Another tab of this browser saved something: take it over, so two open tabs never
+  // overwrite each other. Works signed in or not.
+  let tabTimer = null;
+  function onOtherTab(e) {
+    if (e.key && ![STORAGE_KEY, INBOX_KEY, K.user, K.outbox, K.hashes].includes(e.key)) return;
+    clearTimeout(tabTimer);
+    tabTimer = setTimeout(() => {
+      outbox = ls.get(K.outbox, {}); hashes = ls.get(K.hashes, NO_HASHES());
+      load(); refreshViews(); renderStatus();
+    }, 30);
+  }
 
   // ─── sign-in / first sign-in / sign-out ──────────────────────────────────
   async function sendLink(email) {
@@ -596,6 +632,7 @@ const Sync = (() => {
   // ─── start ───────────────────────────────────────────────────────────────
   function start() {
     wireMenu();
+    window.addEventListener('storage', onOtherTab);
     // First launch after an earlier v26.2 build: the inbox starts syncing now
     if (linkedUserId() && hashes.v !== 2) save();
     if (!window.supabase || !window.supabase.createClient) {
@@ -610,8 +647,10 @@ const Sync = (() => {
     client.auth.onAuthStateChange((event, session) => { setTimeout(() => onSession(session), 0); });
     document.addEventListener('visibilitychange', () => {
       if (!ready()) return;
-      if (document.visibilityState === 'visible') sync(); else if (pendingCount()) push();
+      if (document.visibilityState === 'visible') onReturn(); else if (pendingCount()) push();
     });
+    window.addEventListener('focus', onReturn);   // two windows side by side: the tab was never hidden
+    ['pointermove', 'pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, onActivity, { passive: true }));
     window.addEventListener('online',  () => { if (ready()) sync(); else renderStatus(); });
     window.addEventListener('offline', renderStatus);
     renderStatus();
