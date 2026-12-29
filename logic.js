@@ -20,10 +20,10 @@ function getTier(sc)        { return TIERS.find(t => sc >= t.min); }
 
 // ─── v26 CONTEXTS MODEL ──────────────────────────────────────────────────────
 
-// Deep = important and hard to start. Visual highlight only, not a zone (§3, §4.6).
-function isDeep(t) { return t.i >= 3 && t.s <= 2; }
+// Heavy = Simplicity at its lowest. Bolder letters in the lists; Tricky doesn't count (v27 §2.4).
+function isHeavy(t) { return t.s === 1; }
 
-// Drifted away = rated Someday. Lives in the Drift box, never in the list (§4.2).
+// Rated Someday: an idea. Lives in Everything else, never in the ranked list (v27 §8).
 function isDrifted(t) { return !t.done && t.u === 1; }
 
 // How far past its horizon an urgency rating is: (now − urgencySetAt) / horizon.
@@ -86,16 +86,31 @@ function nextUrgencyLog(t, next, via, now = Date.now()) {
   return [...log, { ts: now, from: t.u, to: next.u, i: next.i, s: next.s, bricks, via }];
 }
 
-// Drift box review order (§5.3): slipping tasks (most overdue first), then drifted-away
-// tasks (highest Matter first). `exclude` = ids already reviewed this session.
-function driftQueue(tasks, now = Date.now(), exclude) {
+// The Someday idea that comes back for a fresh look (v27 spec §7): the one left alone the
+// longest, after at least 28 days of rest; in a tie, the higher score. null when none has rested enough.
+const IDEA_REST_DAYS = 28;   // twice the Later horizon
+function freshIdea(tasks, now = Date.now()) {
+  const since = t => t.urgencySetAt ?? t.createdAt;
+  return tasks
+    .filter(t => isDrifted(t) && since(t) != null && now - since(t) >= IDEA_REST_DAYS * DAY_MS)
+    .sort((a, b) => since(a) - since(b) || b.sc - a.sc)[0] || null;
+}
+
+// "A fresh look" order: tasks past their horizon (most overdue first), then one Someday idea
+// at most. `exclude` = ids already reviewed this session; `ideaSeen` = this session's idea was answered.
+function driftQueue(tasks, now = Date.now(), exclude, ideaSeen = false) {
   const skip = new Set(exclude || []);
-  const pool = tasks.filter(t => !t.done && !skip.has(t.id));
-  const slipping = pool
-    .filter(t => !isDrifted(t) && (slipRatio(t, now) ?? 0) > 1)
+  const slipping = tasks
+    .filter(t => !t.done && !isDrifted(t) && !skip.has(t.id) && (slipRatio(t, now) ?? 0) > 1)
     .sort((a, b) => slipRatio(b, now) - slipRatio(a, now));
-  const drifted = pool.filter(isDrifted).sort((a, b) => b.sc - a.sc);
-  return [...slipping, ...drifted];
+  const idea = ideaSeen ? null : freshIdea(tasks, now);
+  return idea && !skip.has(idea.id) ? [...slipping, idea] : slipping;
+}
+
+// Was a brick laid on this task today? (local time: stops at midnight)
+function movedToday(t, now = Date.now()) {
+  const today = new Date(now).toDateString();
+  return (t.bricks || []).some(b => new Date(b.ts).toDateString() === today);
 }
 
 // ─── SHARED HELPERS ──────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-// sync.js — HALO° Sync v2 (v26.2). The only file that knows a backend exists.
+// sync.js — To Be Frank, Sync v2 (v26.2). The only file that knows a backend exists.
 // Spec: claude/halo-inbox-sync-v1-spec.md (v2).
 //
 // Tasks and inbox items are both rows of `records` (kind = 'task' | 'inbox').
@@ -16,7 +16,7 @@
 // Depends on: supabase-js (CDN, pinned in index.html), storage.js, app.js globals
 // (tasks, inbox, byId, rebuildTaskMap, render, renderMain, closePanel, activeId,
 //  timerTaskId, timerSave, timerStopSilent, mmConfirm, exportData, clearSave,
-//  renderInbox, triageAfterMerge, openCapture), copy.js strings.
+//  renderInbox, triageAfterMerge, openCapture, closeAll, openMenu), copy.js strings.
 
 const Sync = (() => {
   // Public values — safe in the front end (Row Level Security protects the rows).
@@ -334,7 +334,7 @@ const Sync = (() => {
     const typing = document.activeElement && document.activeElement.closest &&
                    document.activeElement.closest('#overlay') &&
                    /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-    if (typing) { updateDriftBoxBadge(); renderMain(); } else render();
+    if (typing) { renderTidy(); renderMain(); } else render();
   }
 
   async function sync() { if (pendingCount()) await push(); else await pull(); }
@@ -410,8 +410,7 @@ const Sync = (() => {
     const inp = g(ui.email); if (!inp.value) inp.value = ls.get(K.email, ''); inp.focus();
   }
 
-  // The same email carries a code and a link. The code signs in *this* browser,
-  // whichever app opened the email.
+  // The code signs in *this* browser, whichever app opened the email.
   async function verifyCode(code, ui) {
     const email = pendingEmail;
     if (!client || !email) return;
@@ -435,9 +434,9 @@ const Sync = (() => {
     const busy = !!user || (!!client && !sessionSeen && /access_token=/.test(location.hash));
     w.classList.toggle('hidden', !show);
     w.classList.toggle('is-busy', busy);
-    ['header', 'main', '#modeBar'].forEach(q => { const el = document.querySelector(q); if (el) el.inert = show; });
+    g('home').inert = show;
     if (!show) return;
-    closePanel();
+    closePanel(); closeAll();
     g('welcomeBusy').classList.toggle('hidden', !busy);
     const n = tasks.length, m = inbox.length;
     g('btnWelcomeLocal').textContent  = n || m ? WELCOME_CONTINUE : WELCOME_LOCAL;
@@ -457,7 +456,7 @@ const Sync = (() => {
   // form in the menu, because this device is still tied to its account.
   function openSignIn() {
     const menu = document.querySelector('.hdr-more');
-    if (expired()) { menu.open = true; if (g('syncCodeForm').classList.contains('hidden')) showEmailForm(FORMS.menu); return; }
+    if (expired()) { openMenu(); if (g('syncCodeForm').classList.contains('hidden')) showEmailForm(FORMS.menu); return; }
     menu.open = false;
     ls.del(K.local); renderStatus();
     if (g('welcomeCodeForm').classList.contains('hidden')) g('welcomeEmail').focus();
@@ -712,6 +711,7 @@ const Sync = (() => {
     }
     set('welcomeTitle', WELCOME_TITLE); set('welcomeText', WELCOME_TEXT); set('welcomeBusy', WELCOME_BUSY);
     set('welcomeEmailLabel', WELCOME_EMAIL); set('btnWelcomeSend', WELCOME_SEND); set('welcomeSendHint', WELCOME_SEND_HINT);
+    set('welcomeJunkHint', JUNK_HINT); set('syncJunkHint', JUNK_HINT);
     set('btnWelcomeVerify', WELCOME_VERIFY); set('btnWelcomeBack', WELCOME_BACK);
     g('welcomeCode').placeholder = SYNC_CODE_PH;
     g('btnWelcomeBack').addEventListener('click', () => showEmailForm(FORMS.welcome));

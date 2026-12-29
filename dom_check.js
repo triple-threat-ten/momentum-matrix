@@ -48,7 +48,8 @@ const getByIdCalls = extractMatches(appJs, /getElementById\('([^']+)'\)/);
 
 // ─── 4. data-action values used in HTML ──────────────────────────────────────
 
-const actionsUsed = extractMatches(html, /data-action="([^"]+)"/);
+// (in index.html and in the HTML built by app.js)
+const actionsUsed = new Set([...extractMatches(html, /data-action="([\w-]+)"/), ...extractMatches(appJs, /data-action="([\w-]+)"/)]);
 
 // ─── 5. data-action values handled in app.js switch ─────────────────────────
 
@@ -85,7 +86,7 @@ let pass = 0, fail = 0, warn = 0;
 const errors = [], warnings = [];
 
 console.log('\n╔══════════════════════════════════════════════════════╗');
-console.log('║     Momentum Matrix — DOM Integrity Check            ║');
+console.log('║     To Be Frank — DOM Integrity Check                ║');
 console.log('╚══════════════════════════════════════════════════════╝\n');
 
 // CHECK 1: All g() / getElementById / querySelector('#id') calls resolve
@@ -149,6 +150,9 @@ const REMOVED_IDS = [
   'panelContextRow', 'panelContextInput', 'linkSearchOverlay', 'linkSearchInput', 'linkSearchResults',
   'btnLinkSearchClose', 'linkTypeChooser', 'btnLinkBefore', 'btnLinkAfter', 'btnLinkMerge', 'btnLtcCancel',
   'mergeModalOverlay', 'btnMergeClose', 'btnMergeConfirm', 'mergeResultName', 'mergeResultNote', 'mImp', 'mUrg', 'mSim',
+  // v27 step 1 — old main screen, old header
+  'hdrDate', 'hdrActive', 'btnDriftBox', 'driftBoxCount', 'driftBoxTotal', 'btnInbox', 'inboxCount', 'viewTitle', 'ctxStatus',
+  'modeCards', 'modeBar', 'fireBanner', 'nextCards', 'listSection', 'ctxFoot', 'btnSheetSearch',
 ];
 const zombies = REMOVED_IDS.filter(id => {
   const re = new RegExp(`g\\('${id}'\\)|getElementById\\('${id}'\\)`);

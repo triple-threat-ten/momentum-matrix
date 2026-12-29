@@ -12,7 +12,7 @@ const URG_WORDS = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 `;
 
-const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isDeep, isDrifted, slipRatio, sortByMode, driftQueue, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
+const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isHeavy, isDrifted, slipRatio, sortByMode, driftQueue, freshIdea, movedToday, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
 const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS, uid, isUuid };')();
@@ -90,13 +90,10 @@ assert('2mo   → "2mo"',     L.fmtDuration(60  * L.DAY_MS)    === '2mo');
 // ═══ v26 CONTEXTS MODEL ═══════════════════════════════════════════════════════
 const ago = d => now - d * L.DAY_MS;
 
-// ─── isDeep ──────────────────────────────────────────────────────────────────
-console.log('\nisDeep');
-assert('I=3, S=2 → deep',                  L.isDeep(makeTask({ i:3, s:2 })) === true);
-assert('I=4, S=1 → deep',                  L.isDeep(makeTask({ i:4, s:1 })) === true);
-assert('I=3, S=3 → not deep (easy start)', L.isDeep(makeTask({ i:3, s:3 })) === false);
-assert('I=2, S=1 → not deep (not important enough)', L.isDeep(makeTask({ i:2, s:1 })) === false);
-assert('ignores score (low sc still deep)',L.isDeep(makeTask({ i:3, s:1, sc:5 })) === true);
+// ─── isHeavy ─────────────────────────────────────────────────────────────────
+console.log('\nisHeavy');
+assert('S=1 → heavy, whatever the importance', L.isHeavy(makeTask({ i:1, s:1 })) && L.isHeavy(makeTask({ i:4, s:1 })));
+assert('Tricky (S=2) does not count',          !L.isHeavy(makeTask({ i:4, s:2 })));
 
 // ─── isDrifted ───────────────────────────────────────────────────────────────
 console.log('\nisDrifted');
@@ -158,11 +155,31 @@ const dq = [
   makeTask({ id:26, u:1, sc:90, done:true }),              // done → excluded
   makeTask({ id:27, u:3, sc:50, done:true, urgencySetAt: ago(30) }), // done slipping → excluded
 ];
-assert('slipping (most overdue first), then drifted (Matter ↓)', eq(ids(L.driftQueue(dq, now)), [23,21,25,22]));
-assert('excludes ids reviewed this session',        eq(ids(L.driftQueue(dq, now, [23, 25])), [21,22]));
-assert('accepts a Set for exclude',                 eq(ids(L.driftQueue(dq, now, new Set([21]))), [23,25,22]));
+assert('slipping only, most overdue first; Someday ideas still resting stay out', eq(ids(L.driftQueue(dq, now)), [23,21]));
+assert('excludes ids reviewed this session',        eq(ids(L.driftQueue(dq, now, [23])), [21]));
+assert('accepts a Set for exclude',                 eq(ids(L.driftQueue(dq, now, new Set([21]))), [23]));
+const ideas = [
+  makeTask({ id:41, u:1, sc:30, urgencySetAt: ago(27) }), // not rested enough
+  makeTask({ id:42, u:1, sc:10, urgencySetAt: ago(60) }), // rested longest
+  makeTask({ id:43, u:1, sc:20, urgencySetAt: ago(60) }), // same rest, higher score
+  makeTask({ id:44, u:1, sc:90, urgencySetAt: ago(40) }),
+  makeTask({ id:45, u:1, sc:95, urgencySetAt: ago(90), done:true }),
+];
+assert('one Someday idea at most, after the slipping tasks', eq(ids(L.driftQueue([...ideas, ...dq], now)), [23,21,43]));
+assert('idea: longest rest first, higher score in a tie',    L.freshIdea(ideas, now).id === 43);
+assert('idea: none before 28 days',                          L.freshIdea([ideas[0]], now) === null);
+assert('idea: exactly 28 days is enough',                    L.freshIdea([makeTask({ id:46, u:1, urgencySetAt: ago(28) })], now).id === 46);
+assert('an idea reviewed this session is not replaced by another', eq(ids(L.driftQueue(ideas, now, [43])), []));
+assert('no second idea once this session’s was answered', eq(ids(L.driftQueue([...ideas, ...dq], now, [], true)), [23,21]));
 assert('ratio exactly 1 is not slipping',           L.driftQueue([makeTask({ id:31, u:3, urgencySetAt: ago(4) })], now).length === 0);
 assert('empty input → empty queue',                 eq(L.driftQueue([], now), []));
+
+// ─── movedToday ──────────────────────────────────────────────────────────────
+console.log('\nmovedToday');
+const noon = new Date(2026, 11, 29, 12).getTime();
+assert('a brick this morning counts',        L.movedToday({ bricks:[{ ts: noon - 3 * 3600000 }] }, noon));
+assert('a brick last night does not',        !L.movedToday({ bricks:[{ ts: noon - 13 * 3600000 }] }, noon));
+assert('no bricks → false',                  !L.movedToday({}, noon));
 
 // ─── rerateUrgency ───────────────────────────────────────────────────────────
 console.log('\nrerateUrgency');

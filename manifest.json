@@ -1,12 +1,12 @@
 {
-  "name": "HALO°",
-  "short_name": "HALO°",
-  "description": "Tell HALO° how much energy you have; it shows you what to do next.",
+  "name": "To Be Frank",
+  "short_name": "TBF.",
+  "description": "Rate your tasks honestly. Know where to start.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F5F6FA",
-  "theme_color": "#6366F1",
+  "background_color": "#F4F4F1",
+  "theme_color": "#F4F4F1",
   "icons": [
     {
       "src": "icon-192.png",

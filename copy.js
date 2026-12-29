@@ -1,5 +1,7 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
-// v26.1 — Contexts + mobile polish. Strings follow spec §7 (claude/halo-contexts-v1-spec.md).
+// v27 — To Be Frank. Strings follow claude/podium-v27-spec.md.
+const APP_NAME    = 'To Be Frank';
+const APP_VERSION = 'v27 preview · step 1';
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
@@ -21,57 +23,65 @@ const TIER_HEX = { fire:'#E63946', activate:'#F59E0B', queue:'#A3E635', latent:'
 
 // ═══ MAIN SCREEN ═════════════════════════════════════════════════════════════
 
-// ─── Header ──────────────────────────────────────────────────────────────────
-const HDR_ACTIVE       = (n) => `${n} active`;
-const DRIFT_BTN_COUNTS = (slipping, drifted) =>
-  slipping + drifted === 0 ? 'all clear' : `${slipping} slipping · ${drifted} drifted`;
+// ─── Top bar ─────────────────────────────────────────────────────────────────
+const TIDY_LABEL    = 'Tidy up';
+const TIDY_ARIA     = (n) => n ? `Tidy up, ${n} thing${n === 1 ? '' : 's'} waiting` : 'Tidy up, nothing waiting';
+const TIDY_NEW      = (n) => `New, ${n}`;            // captured, not rated yet
+const TIDY_LOOK     = (n) => `A fresh look, ${n}`;   // ratings past their horizon, plus one idea at most
+const NEW_TASK      = 'New task';
 
-// ─── Modes (cards keep energy order: Quick wins · Stay ahead · Focus time) ───
+// ─── Modes ───────────────────────────────────────────────────────────────────
+// kicker: sentence above number 1 · order: the line above the list
 const MODE_UI = {
-  quick: { name:'Quick wins',  state:'Low energy, a few minutes',            energy:1, kicker:'Quick win',
-           nudge:'Easy-to-start tasks come first. Small wins build momentum.' },
-  zone:  { name:'Stay ahead',  state:'Steady rhythm, an eye on the clock',     energy:2, kicker:'Get ahead of this',
-           nudge:'Time-sensitive tasks come first, so nothing catches you off guard. Anything slipping jumps ahead.' },
-  focus: { name:'Focus time',  state:'Fresh mind, room to go deep',          energy:3, kicker:'Your big work',
-           nudge:'Your most meaningful work comes first. Protect the time.' },
+  balanced: { kicker:'You already made the call. This one first.', order:'' },
+  quick:    { name:'Quick wins', kicker:'Something easy, to get moving', order:'Easiest first.' },
+  zone:     { name:'Stay ahead', kicker:'Before it gets pressing',       order:'Most pressing first.' },
+  focus:    { name:'Focus time', kicker:'The one that matters most',     order:'Biggest first.' },
 };
-const BALANCED_TITLE       = 'Balanced view';
-const BALANCED_LINE        = 'the best mix of all three. Pick a mode to match your energy.';
-const BALANCED_LINE_MOBILE = 'The best mix of all three. Pick a mode below to match your energy.';
-const BALANCED_KICKER      = 'Do this now';
-const BACK_BALANCED        = '× Back to Balanced';
-const BACK_BALANCED_SHORT  = '× Balanced';
-const BACK_NEXT_TIME       = 'Back to Balanced next time you open HALO°.';
+const MOVED_TODAY  = 'Moved forward today.';
+const HEAVY_LINE   = (n) => `${n} of your top 5 are heavy.`;
 
-// ─── Fire banner, #1 card, #2–#3 ─────────────────────────────────────────────
-const FIRE_BANNER      = "Can't wait";
-const HERO_CTA         = "I'm on it";
-const PICKER_LABEL     = 'How long?';
-const PICKER_CANCEL    = 'cancel';
-const DEEP_BADGE       = 'Deep';
-const MARK_DONE        = 'Mark done';
-const SLIP_BADGE_TITLE = 'Urgency rating past its horizon — open the Drift box';
-// Slipping badge = a question that cites the user's own rating (mirror principle). No duration.
+// ─── Number 1 ────────────────────────────────────────────────────────────────
+// The user's own ratings, as a sentence. Simplicity arrives as HTML: "heavy" is bold.
+const URG_SAID     = ['', 'it’s for someday', 'it can wait its turn', 'it’s coming up soon', 'it’s for today'];
+const LEAD_SAID    = (imp, u, simHtml) => `You said it’s ${imp} and ${simHtml}, and ${URG_SAID[u]}.`;
+const CANT_WAIT    = 'Can’t wait';
+const HERO_CTA     = 'I’m on it';
+const HERO_DONE    = 'Done';
+const PICKER_LABEL  = 'How long?';
+const PICKER_CANCEL = 'Not now';
+const MARK_DONE    = 'Mark as done';
+const BRICKS_ARIA  = (n) => `${n} brick${n === 1 ? '' : 's'} on this task so far`;
+const TICKED       = (name) => `Off your mind: ${name.length > 40 ? name.slice(0, 38) + '…' : name}`;
+// Grey badge = a question that cites the user's own rating. No duration.
 const SLIP_BADGE       = (word) => `Still “${word}”?`;
-// Rating age — shown only on demand (task panel, Drift box). Natural language, no "7d".
+const SLIP_BADGE_TITLE = 'Rated a while ago. Open the rating';
+// Rating age — shown only on demand (task panel, A fresh look). Natural language, no "7d".
 const RATED_AGO        = (word, ago) => `You rated this “${word}” ${ago}`;
 const RATED_AGO_SHORT  = (word, ago) => `Rated “${word}” ${ago}`;
+// Running session
+const SESSION_KICKER = 'You’re on it';
+const SESSION_PAUSE  = 'Pause', SESSION_RESUME = 'Resume', SESSION_STOP = 'Stop', SESSION_OPEN = 'Open task';
 
-// ─── List ────────────────────────────────────────────────────────────────────
-const LIST_TITLE    = 'Further down';
-const COL_TASK = 'Task', COL_SIMP = 'Simp.', COL_URG = 'Urg.', COL_IMP = 'Imp.', COL_MATTER = 'Matter';
-const FOLD_MORE     = (n) => `Show ${n} more`;
-const FOLD_MORE_SUB = 'ranked lower in this view';
-const FOLD_LESS     = 'Show less';
-const DONE_LINK     = (n) => `${n} done`;
+// ─── Empty list ──────────────────────────────────────────────────────────────
+const EMPTY_TITLE = 'Nothing left to carry.';
+const EMPTY_TEXT  = 'Your list is clear.';
 
-// ─── Empty states ────────────────────────────────────────────────────────────
-const EMPTY_NONE      = 'Nothing here yet.';
-const EMPTY_ADD       = 'Add what matters →';
-const EMPTY_ALL_DRIFT = (n) => `Your list is clear. ${n} task${n !== 1 ? 's are' : ' is'} drifting —`;
-const EMPTY_REVIEW    = 'Review →';
+// ─── Everything else ─────────────────────────────────────────────────────────
+const ALL_TITLE    = 'Everything else';
+const ALL_LINK     = (tasks, ideas) =>
+  tasks ? `Everything else, ${tasks} task${tasks === 1 ? '' : 's'}` : ideas ? `Everything else, ${ideas} idea${ideas === 1 ? '' : 's'}` : 'Everything else';
+const ALL_BACK     = 'Back to your list';
+const ALL_TASKS    = 'Further down';
+const ALL_NO_TASKS = 'Nothing further down. What you see on the first screen is all there is.';
+const ALL_IDEAS    = (n) => n ? `Someday, ${n}` : 'Someday';
+const ALL_NO_IDEAS = 'No ideas set aside.';
+const ALL_DONE     = (n) => `Done, ${n}`;
+const SEARCH_OPEN  = 'Search';
+const SEARCH_HINT  = 'Search your tasks and ideas';
+const SEARCH_NONE  = (q) => `Nothing matches “${q}”.`;
 
-// ═══ DRIFT BOX ═══════════════════════════════════════════════════════════════
+// ═══ A FRESH LOOK (old Drift box) ═══════════════════════════════════════════════════════════════
 const DB_QUESTION    = 'How urgent is it now?';
 const DB_DONE        = '✓ Done';
 const DB_LET_GO      = 'Let it go';
@@ -79,10 +89,10 @@ const DB_COMING_UP   = 'Coming up';
 const DB_SEE_ALL     = (n) => `See all ${n}`;
 const DB_SEE_LESS    = 'Hide list';
 const DB_PROGRESS    = (pos, total) => `${pos} of ${total}`;
-const DB_END_TITLE   = 'All caught up.';
-const DB_END_SUB     = 'Every rating matches reality.';
+const DB_END_TITLE   = 'Your list is yours again.';
+const DB_END_SUB     = 'Every rating is up to date.';
 const DB_CLOSE       = 'Close';
-const REASON_DRIFTED = 'Rated Someday · drifted away';
+const REASON_DRIFTED = 'An idea you set aside';
 const UNDO_LET_GO    = (name) => `Let go of "${name.length > 40 ? name.slice(0, 38) + '…' : name}"`;
 
 // ═══ TASK PANEL ══════════════════════════════════════════════════════════════
@@ -201,16 +211,17 @@ const SYNC_STATUS = {
 };
 const SYNC_ERROR_TOAST  = '⚠ Sync is paused. Your changes are safe on this device and will sync later.';
 const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in email. Check your connection and try again.';
-const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen HALO°.';
+const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen To Be Frank.';
 const SYNC_EXPIRED      = '⚠ You’re signed out of sync. Your changes are safe here: sign in again from the ··· menu to send them.';
 const SYNC_SIGNIN_AGAIN = '⇅ sign in again';
 const SYNC_OTHER_ACCOUNT = (email) => `⚠ This device syncs with ${email}. Sign out first to use another account.`;
 // First opening
-const WELCOME_TITLE      = 'Know where to start.';
-const WELCOME_TEXT       = 'You decide what matters. HALO° puts your tasks in order and helps you begin.';
+const WELCOME_TITLE      = 'To Be Frank';
+const WELCOME_TEXT       = 'Rate your tasks honestly.\nKnow where to start.';
 const WELCOME_EMAIL      = 'Your email';
 const WELCOME_SEND       = 'Email me a code';
-const WELCOME_SEND_HINT  = 'No password. Same step whether you’re new or coming back.';
+const WELCOME_SEND_HINT  = 'No password, just a 6-digit code.';
+const JUNK_HINT          = 'Nothing yet? Check your junk folder.';
 const WELCOME_VERIFY     = 'Sign in';
 const WELCOME_BACK       = 'Use another email or get a new code';
 const WELCOME_BUSY       = 'Signing you in…';

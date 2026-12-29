@@ -159,7 +159,7 @@ function exportData() {
     [JSON.stringify({ version:1, exportedAt:new Date().toISOString(), tasks:tasks.map(serializeTask), inbox }, null, 2)],
     { type:'application/json' }
   ));
-  Object.assign(document.createElement('a'), { href:url, download:`halo-${new Date().toISOString().slice(0,10)}.json` }).click();
+  Object.assign(document.createElement('a'), { href:url, download:`to-be-frank-${new Date().toISOString().slice(0,10)}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);   // Safari on iPhone asks first: the file must still exist when you accept
 }
 
@@ -169,7 +169,7 @@ function importData(event) {
   reader.onload = e => {
     try {
       const payload = JSON.parse(e.target.result);
-      if (payload.version && payload.version > 1) { alert('This export was created by a newer version of HALO°. Please update the app before importing.'); return; }
+      if (payload.version && payload.version > 1) { alert('This export was created by a newer version of To Be Frank. Please update the app before importing.'); return; }
       const importedTasks = Array.isArray(payload) ? payload : (payload.tasks || []);
       const importedInbox = Array.isArray(payload) ? []      : (payload.inbox  || []);
       if (!importedTasks.length && !importedInbox.length) { alert('Nothing to import — file appears empty or unrecognised.'); return; }
@@ -181,7 +181,7 @@ function importData(event) {
         rebuildTaskMap();
         save(); render(); renderInbox();
       });
-    } catch(err) { alert('Could not read file. Make sure it is a valid HALO° export.'); }
+    } catch(err) { alert('Could not read file. Make sure it is a valid To Be Frank export.'); }
     event.target.value = '';
   };
   reader.readAsText(file);

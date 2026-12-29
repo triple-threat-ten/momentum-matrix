@@ -1,6 +1,6 @@
-// HALO° — Service Worker
+// To Be Frank — Service Worker
 // Bump CACHE_NAME on every deploy to force cache refresh for returning users.
-const CACHE_NAME = 'halo-v26.2-b9';
+const CACHE_NAME = 'tbf-v27-s1';
 
 const STATIC_FILES = [
   './',
@@ -11,7 +11,10 @@ const STATIC_FILES = [
   './app.js',
   './copy.js',
   './sync.js',
-  './manifest.json'
+  './manifest.json',
+  './fonts/archivo-latin-wght-normal.woff2',
+  './fonts/archivo-latin-ext-wght-normal.woff2',
+  './icon-192.png'
 ];
 
 // Install: cache all static files

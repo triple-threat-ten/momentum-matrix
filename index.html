@@ -3,69 +3,107 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23E6EBF5'/%3E%3Ctext x='16' y='23' font-size='18' font-weight='800' font-family='system-ui,-apple-system,sans-serif' text-anchor='middle' letter-spacing='-1'%3E%3Ctspan fill='%231A1D2B'%3EH%3C/tspan%3E%3Ctspan fill='%236366F1'%3E°%3C/tspan%3E%3C/text%3E%3C/svg%3E">
-<title>HALO°</title>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#F4F4F1">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>To Be Frank</title>
+<link rel="preload" href="fonts/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <link rel="manifest" href="manifest.json">
 </head>
 <body>
 <div class="app">
 
+<div class="home" id="home">
   <header>
-    <div class="header-inner ctx-header">
-      <div class="brand">
-        <span class="wordmark">HALO°</span>
-        <span class="logo-mark">v26.1</span>
-        <span class="hdr-meta"><span id="hdrDate"></span><span class="hdr-dot">·</span><span id="hdrActive">0 active</span></span>
+    <div class="hd">
+      <span class="logo" role="img" aria-label="To Be Frank">TBF<i></i></span>
+      <nav class="modes modes-top" data-modes aria-label="What are you up for"></nav>
+      <span class="hd-gap"></span>
+      <div class="tidy">
+        <button class="tidy-btn" id="btnTidy" aria-expanded="false"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11L5 2h12l3 9v7H2zM2 11h5l1.5 3h5l1.5-3h5"/></svg><span class="tidy-label" id="tidyLabel"></span><span class="tidy-n hidden" id="tidyCount">0</span></button>
+        <div class="tidy-pop hidden" id="tidyPop">
+          <button id="btnTidyNew"></button>
+          <button id="btnTidyLook"></button>
+        </div>
       </div>
-      <div class="header-actions">
-        <button class="btn-driftbox" id="btnDriftBox" title="Tasks drifting away from you">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7c3-2 6-2 9 0s6 2 9 0"/><path d="M3 13c3-2 6-2 9 0s6 2 9 0" opacity=".6"/><path d="M3 19c3-2 6-2 9 0s6 2 9 0" opacity=".3"/></svg>
-          <span class="db-label">Drift box · <span id="driftBoxCount">all clear</span></span>
-          <span class="db-total" id="driftBoxTotal" aria-hidden="true">0</span>
-        </button>
-        <button class="btn-inbox hidden" id="btnInbox" title="Triage captured items" aria-label="Inbox">
-          <svg class="inbox-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-          <span class="inbox-label">Inbox ·</span><span class="inbox-count" id="inboxCount">0</span>
-        </button>
-        <button class="btn-search" id="btnSearch" title="Search tasks (/)" aria-label="Search tasks">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        </button>
-        <button class="btn-add" id="btnAdd" title="Capture a task (N)" aria-label="Add a task" aria-expanded="false">+<span class="btn-add-label"> Add</span></button>
-        <details class="hdr-more">
-          <summary aria-label="More">···</summary>
-          <div class="hdr-more-menu">
-            <!-- v26.2 sync — wired by sync.js; labels filled from copy.js -->
-            <div class="sync-block" id="syncBlock">
-              <div class="sync-status" id="syncStatus">Not signed in</div>
-              <div class="sync-who hidden" id="syncWho"></div>
-              <button class="btn-hdr-action" id="btnSyncSignIn"></button>
-              <form class="sync-form hidden" id="syncForm">
-                <input type="email" id="syncEmail" autocomplete="email" required>
-                <button type="submit" class="btn-hdr-action" id="btnSyncSend"></button>
-              </form>
-              <!-- 6-digit code: works whichever browser opens the email (pinned tab, home-screen app…) -->
-              <form class="sync-form hidden" id="syncCodeForm">
-                <div class="sync-hint" id="syncCodeHint"></div>
-                <input type="text" id="syncCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
-                <button type="submit" class="btn-hdr-action" id="btnSyncVerify"></button>
-              </form>
-              <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncSignOut"></button>
-              <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncDelete"></button>
-            </div>
-            <button class="btn-hdr-action" id="btnExport" title="Download all tasks as a .json backup file">↓ export</button>
-            <label class="btn-hdr-action" id="btnImport" title="Restore tasks from a previously exported .json file">
-              ↑ import
-              <input type="file" accept=".json" id="importInput" style="display:none">
-            </label>
-            <button class="btn-hdr-action btn-hdr-reset" id="btnReset" title="Clear all saved data and reset">↺ reset</button>
+      <button class="add-btn" id="btnAdd" aria-label="New task" aria-expanded="false"><span class="add-label" id="addLabel"></span><kbd aria-hidden="true">N</kbd><svg width="24" height="24" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 2v16M2 10h16"/></svg></button>
+      <!-- The menu sits here on desktop, and at the bottom of Everything else on the phone (placeMenu in app.js) -->
+      <div id="menuSlotTop">
+      <details class="hdr-more">
+        <summary aria-label="Menu: sync, export, import, reset">···</summary>
+        <div class="hdr-more-menu">
+          <!-- v26.2 sync — wired by sync.js; labels filled from copy.js -->
+          <div class="sync-block" id="syncBlock">
+            <div class="sync-status" id="syncStatus">Not signed in</div>
+            <div class="sync-who hidden" id="syncWho"></div>
+            <button class="btn-hdr-action" id="btnSyncSignIn"></button>
+            <form class="sync-form hidden" id="syncForm">
+              <input type="email" id="syncEmail" autocomplete="email" required>
+              <button type="submit" class="btn-hdr-action" id="btnSyncSend"></button>
+            </form>
+            <!-- 6-digit code: works whichever browser opens the email (pinned tab, home-screen app…) -->
+            <form class="sync-form hidden" id="syncCodeForm">
+              <div class="sync-hint" id="syncCodeHint"></div>
+              <input type="text" id="syncCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+              <div class="sync-hint" id="syncJunkHint"></div>
+              <button type="submit" class="btn-hdr-action" id="btnSyncVerify"></button>
+            </form>
+            <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncSignOut"></button>
+            <button class="btn-hdr-action btn-hdr-reset hidden" id="btnSyncDelete"></button>
           </div>
-        </details>
+          <button class="btn-hdr-action" id="btnExport" title="Download all tasks as a .json backup file">↓ export</button>
+          <label class="btn-hdr-action" id="btnImport" title="Restore tasks from a previously exported .json file">
+            ↑ import
+            <input type="file" accept=".json" id="importInput" style="display:none">
+          </label>
+          <button class="btn-hdr-action btn-hdr-reset" id="btnReset" title="Clear all saved data and reset">↺ reset</button>
+          <p class="app-version" id="appVersion"></p>
+        </div>
+      </details>
       </div>
-    </div><!-- /header-inner -->
+    </div>
 
-    <!-- Capture popover (spec §5.4) — ↵ saves to Inbox, ⇧↵ / Rate now opens the task panel -->
+  </header>
+
+  <!-- ══ HOME — five tasks, re-ranked by mode (v27 spec §3) ══ -->
+  <main class="ctx-main" id="ctxMain">
+    <!-- Visible way back to sign-in while tasks live on this device only (wired by sync.js) -->
+    <div class="account-bar hidden" id="accountBar">
+      <span id="accountBarText"></span>
+      <button type="button" id="btnAccountBar"></button>
+    </div>
+    <div class="home-grid">
+      <div class="home-lead">
+        <div id="cantWait"></div>
+        <!-- Running session: takes number 1's place until Stop (full-screen clock: v27 step 3) -->
+        <section class="lead lead-session" id="haloSessionCard" style="display:none">
+          <div class="lead-body">
+            <p class="lead-kicker" id="hscKicker"></p>
+            <h2 class="lead-name" id="hscTask"></h2>
+            <div class="hsc-countdown" id="hmtCountdown">25:00</div>
+            <div class="lead-actions">
+              <button class="lead-go" id="hscBtnPause"></button>
+              <button class="lead-alt" id="hmtStop"></button>
+              <button class="lead-alt" id="hmtOpen"></button>
+            </div>
+          </div>
+        </section>
+        <div id="heroSlot"></div>
+      </div>
+      <div class="home-rest">
+        <p class="home-line hidden" id="homeLine" aria-live="polite"></p>
+        <div class="rows" id="homeRows"></div>
+        <button class="all-link" id="btnAll"></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Phone: the three modes -->
+  <nav class="modes modes-bottom" data-modes aria-label="What are you up for"></nav>
+</div>
+
+    <!-- Capture popover (spec §5.4) — ↵ saves to New, ⇧↵ / Rate now opens the task panel -->
     <div class="capture-pop hidden" id="captureRow" role="dialog" aria-label="Capture a task">
       <div class="quick-capture-wrap" id="captureWrap">
         <span class="quick-capture-icon">⚡</span>
@@ -74,68 +112,37 @@
           autocomplete="off" spellcheck="false" />
       </div>
       <div class="capture-actions">
-        <span class="capture-hint"><kbd class="qch-key">↵</kbd> Inbox · <kbd class="qch-key">⇧↵</kbd> Rate now</span>
-        <button class="capture-btn" id="btnCaptureInbox">Save to Inbox</button>
+        <span class="capture-hint"><kbd class="qch-key">↵</kbd> New · <kbd class="qch-key">⇧↵</kbd> Rate now</span>
+        <button class="capture-btn" id="btnCaptureInbox">Save to New</button>
         <button class="capture-btn capture-btn-primary" id="btnCaptureRate">Rate now</button>
       </div>
-      <!-- Mobile only: Search lives in the "+" sheet (Inbox has its own header icon since v26.1) -->
-      <div class="sheet-links">
-        <button class="sheet-link" id="btnSheetSearch">Search</button>
-      </div>
-    </div>
-  </header>
-
-  <!-- ══════════════════════════════════════════════════════════════
-       MAIN — ranked list, re-ranked by focus mode (v26 Contexts)
-  ══════════════════════════════════════════════════════════════ -->
-  <main class="ctx-main" id="ctxMain">
-    <!-- v26.2: visible way back to sign-in while tasks live on this device only (wired by sync.js) -->
-    <div class="account-bar hidden" id="accountBar">
-      <span id="accountBarText"></span>
-      <button type="button" id="btnAccountBar"></button>
     </div>
 
-    <section class="ctx-section" aria-label="Focus mode">
-      <div class="view-title" id="viewTitle"></div>
-      <div class="ctx-status" id="ctxStatus"></div>
-      <div class="mode-cards" id="modeCards" role="group" aria-label="Pick a mode to match your energy"></div>
-    </section>
-
-    <div id="fireBanner"></div>
-
-    <!-- Active session card — replaces the #1 card while a block runs -->
-    <div class="halo-session-card" id="haloSessionCard" style="display:none">
-      <div class="hsc-header">
-        <div class="hsc-eyebrow">Block in progress</div>
-        <div class="hsc-task" id="hscTask"></div>
+  <!-- EVERYTHING ELSE — from number 6 down, ideas, finished tasks, menu on the phone (basic version; v27 step 4 completes it) -->
+  <section class="all hidden" id="allScreen" role="dialog" aria-modal="true" aria-labelledby="allTitle">
+    <div class="all-in">
+      <div class="all-top">
+        <button class="all-back" id="btnAllBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span id="allBackLabel"></span></button>
+        <button class="all-search" id="btnSearch"></button>
       </div>
-      <div class="hsc-countdown-wrap">
-        <div class="hsc-countdown" id="hmtCountdown">25:00</div>
+      <h1 class="all-title" id="allTitle"></h1>
+      <div class="all-cols">
+        <div class="all-tasks">
+          <div class="all-h"><h2 id="allTasksTitle"></h2><span id="allOrder"></span></div>
+          <div id="allTasks"></div>
+        </div>
+        <div class="all-ideas">
+          <div class="all-h"><h2 id="allIdeasTitle"></h2></div>
+          <div id="allIdeas"></div>
+        </div>
       </div>
-      <div class="hsc-footer">
-        <button class="hsc-btn-open" id="hmtOpen">Open task</button>
-        <button class="hsc-btn-pause" id="hscBtnPause" title="Pause" aria-label="Pause">
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
-            <rect x="1" y="1" width="3.5" height="10" rx="1"/>
-            <rect x="7.5" y="1" width="3.5" height="10" rx="1"/>
-          </svg>
-        </button>
-        <button class="hsc-btn-stop" id="hmtStop">Stop</button>
+      <div class="all-foot">
+        <button class="all-done hidden" id="btnAllDone"></button>
+        <div id="menuSlotAll"></div>
       </div>
     </div>
+  </section>
 
-    <div id="heroSlot"></div>
-    <div class="next-cards" id="nextCards"></div>
-    <section class="list-section" id="listSection" aria-label="Further down"></section>
-    <div class="ctx-foot" id="ctxFoot"></div>
-
-  </main>
-
-  <!-- Mobile bottom bar — the three modes (§5.2) -->
-  <nav class="mode-bar" id="modeBar" aria-label="Pick a mode to match your energy"></nav>
-
-
-  <!-- DRIFT BOX MODAL -->
   <!-- Confirm modal (replaces native confirm() dialogs) -->
   <div class="confirm-overlay hidden" id="confirmOverlay">
     <div class="confirm-modal" id="confirmModal">
@@ -149,20 +156,23 @@
 
   <!-- v26.2: homepage for anyone not signed in, unless they chose to go on without an account (wired by sync.js) -->
   <div class="welcome hidden" id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
-    <div class="welcome-card">
-      <div class="wordmark">HALO°</div>
+    <div class="welcome-brand">
+      <p class="welcome-logo" aria-hidden="true">TBF<i></i></p>
       <h1 class="welcome-title" id="welcomeTitle"></h1>
       <p class="welcome-text" id="welcomeText"></p>
+    </div>
+    <div class="welcome-card">
       <p class="welcome-busy hidden" id="welcomeBusy" role="status"></p>
       <form class="welcome-form" id="welcomeForm">
         <label for="welcomeEmail" id="welcomeEmailLabel"></label>
-        <input type="email" id="welcomeEmail" autocomplete="email" required>
+        <input type="email" id="welcomeEmail" placeholder="name@example.com" autocomplete="email" required>
         <button type="submit" class="welcome-btn" id="btnWelcomeSend"></button>
         <p class="welcome-hint" id="welcomeSendHint"></p>
       </form>
       <form class="welcome-form hidden" id="welcomeCodeForm">
         <label for="welcomeCode" id="welcomeCodeHint"></label>
         <input type="text" id="welcomeCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12">
+        <p class="welcome-hint" id="welcomeJunkHint"></p>
         <button type="submit" class="welcome-btn" id="btnWelcomeVerify"></button>
         <button type="button" class="welcome-link" id="btnWelcomeBack"></button>
       </form>
@@ -184,15 +194,15 @@
     </div>
   </div>
 
-  <!-- DRIFT BOX — right-side panel (bottom sheet on mobile) -->
+  <!-- A FRESH LOOK (old Drift box) — right-side panel (bottom sheet on mobile) -->
   <div class="db-overlay hidden" id="driftBoxOverlay">
     <aside class="db-panel" id="driftBoxPanel" role="dialog" aria-modal="true" aria-labelledby="dbTitle">
       <div class="db-head">
         <div>
-          <h2 class="db-title" id="dbTitle">Drift box</h2>
-          <p class="db-sub">Tasks drifting away from you. One question each: catch them back, or let them go.</p>
+          <h2 class="db-title" id="dbTitle">A fresh look</h2>
+          <p class="db-sub">You rated these a while ago. One question each: is it still true?</p>
         </div>
-        <button class="db-close" id="btnDriftBoxClose" aria-label="Close the Drift box">×</button>
+        <button class="db-close" id="btnDriftBoxClose" aria-label="Close">×</button>
       </div>
       <div class="db-body" id="driftBoxBody"></div>
     </aside>

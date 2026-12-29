@@ -7,9 +7,8 @@ let tasks = [], inbox = [];
 let activeId = null, addingBrick = false, expandedBrickId = null;
 let panelMode = 'view'; // 'view' | 'create' | 'triage'
 let panelTriageQueue = [], panelTriageIdx = 0;
-// Main screen state (v26 Contexts) — the mode is never persisted (spec §4.3)
+// Home state — the mode is never persisted (spec §4.3)
 let currentMode    = 'balanced';
-let foldOpen       = false;
 let heroPickerId   = null;   // task whose inline duration picker is open in the #1 card
 let captureOpen    = false;
 
@@ -287,8 +286,13 @@ function toggleDone(id) {
   const wasDone = t.done;
   commitTask(() => { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; });
   if (!wasDone) {
-    // Task just marked done — animate its row/card out, then re-rank
-    const els = document.querySelectorAll(`.ctx-main [data-task-id="${id}"]`);
+    showUndoToast(TICKED(t.name), () => {
+      const back = byId(id); if (!back || !back.done) return;
+      commitTask(() => { back.done = false; back.doneAt = null; });
+      render();
+    });
+    // Task just marked done — animate its row out, then re-rank
+    const els = document.querySelectorAll(`#home [data-task-id="${id}"], #allScreen [data-task-id="${id}"]`);
     if (els.length) {
       els.forEach(el => { el.style.animation = 'doneOut .3s ease forwards'; el.style.pointerEvents = 'none'; });
       setTimeout(render, 300);
@@ -361,12 +365,7 @@ function quickCapture() {
 
 function deleteInboxItem(id) { inbox = inbox.filter(t => t.id !== id); save(); renderInbox(); }
 
-function renderInbox() {
-  const btn = g('btnInbox'), count = g('inboxCount'); if (!btn || !count) return;
-  count.textContent = inbox.length;
-  btn.classList.toggle('hidden', inbox.length === 0);
-  btn.classList.toggle('stale', inbox.some(t => Date.now() - t.capturedAt > 7 * DAY_MS));
-}
+function renderInbox() { renderTidy(); }
 
 // ─── PANEL ACCORDION ─────────────────────────────────────────────────────────
 
@@ -421,6 +420,9 @@ function openPanel(id) {
   const defaultTab = keepTab || (MOBILE_MQ.matches ? 'score' : (t && t.bricks && t.bricks.length > 0 ? 'progress' : 'score'));
   openPanelTab(defaultTab);
 }
+
+// Desktop badge "Still “Soon”?": straight to the rating
+function openRating(id) { openPanel(id); if (activePanelTab !== 'score') openPanelTab('score'); }
 
 function closePanel() {
   activeId = null; addingBrick = false;
@@ -556,10 +558,11 @@ function timerPauseToggle() {
   }
   timerSave();
   // Update pause button states in both session card and panel footer
-  ['pfBtnPause', 'hscBtnPause'].forEach(id => {
-    const btn = g(id);
-    if (btn) btn.classList.toggle('pf-btn-pause--paused', timerPaused);
-  });
+  paintPause();
+}
+function paintPause() {
+  g('pfBtnPause').classList.toggle('pf-btn-pause--paused', timerPaused);
+  g('hscBtnPause').textContent = timerPaused ? SESSION_RESUME : SESSION_PAUSE;
 }
 
 // Stop with park prompt
@@ -602,7 +605,8 @@ function timerSyncAll() {
 
   // Session card replaces the #1 card while a block runs (spec §5.6)
   const sessionCard = g('haloSessionCard');
-  if (sessionCard) sessionCard.style.display = running ? 'block' : 'none';
+  if (sessionCard) sessionCard.style.display = running ? '' : 'none';
+  paintPause();
 
   if (running && task) {
     const ht = g('hscTask'); if (ht) ht.textContent = task.name;
@@ -622,10 +626,6 @@ function timerSyncFooter(taskId) {
   pfShow(thisTaskRunning ? 'running' : 'idle');
   if (thisTaskRunning) {
     if (timerEndsAt) timerRenderCountdown(timerEndsAt - Date.now());
-    ['pfBtnPause', 'hscBtnPause'].forEach(id => {
-      const btn = g(id);
-      if (btn) btn.classList.toggle('pf-btn-pause--paused', timerPaused);
-    });
   }
   // Highlight last-used duration in idle state
   if (!thisTaskRunning) {
@@ -981,30 +981,18 @@ let dbSeeAll   = false;       // mobile: "See all N" list expanded
 let dbOpener   = null;        // element to give focus back to on close
 const dbReviewed = new Set(); // reviewed this session — not shown again until the app is reopened
 
-function driftBoxCounts() {
-  const active = tasks.filter(t => !t.done);
-  return {
-    slipping: active.filter(t => !isDrifted(t) && (slipRatio(t) ?? 0) > 1).length,
-    drifted:  active.filter(isDrifted).length,
-  };
-}
-
-function updateDriftBoxBadge() {
-  const { slipping, drifted } = driftBoxCounts();
-  const el = g('driftBoxCount'); if (el) el.textContent = DRIFT_BTN_COUNTS(slipping, drifted);
-  const tot = g('driftBoxTotal'); if (tot) tot.textContent = slipping + drifted;
-  const btn = g('btnDriftBox'); if (btn) {
-    btn.classList.toggle('is-empty', slipping + drifted === 0);
-    btn.setAttribute('aria-label', `Drift box: ${DRIFT_BTN_COUNTS(slipping, drifted)}`);
-  }
-}
+// One Someday idea per opening of the app: once it is answered, the next one waits
+let dbIdeaId = null, dbIdeaSeen = false;
+const lookQueue = () => driftQueue(tasks, Date.now(), dbReviewed, dbIdeaSeen);
 
 const driftBoxIsOpen = () => !g('driftBoxOverlay').classList.contains('hidden');
 
 // focusId: open on that task first (used by a Slipping badge)
 function openDriftBox(focusId) {
   dbOpener = document.activeElement;
-  dbQueue  = driftQueue(tasks, Date.now(), dbReviewed).map(t => t.id);
+  const queue = lookQueue();
+  dbQueue  = queue.map(t => t.id);
+  dbIdeaId = queue.find(isDrifted)?.id ?? dbIdeaId;
   if (focusId && dbQueue.includes(focusId)) dbQueue = [focusId, ...dbQueue.filter(id => id !== focusId)];
   dbHandled = new Set(); dbSeeAll = false;
   renderDriftBox();
@@ -1087,6 +1075,7 @@ function renderDriftBox() {
 
 function dbAfterAnswer(id) {
   dbHandled.add(id); dbReviewed.add(id);
+  if (id === dbIdeaId) dbIdeaSeen = true;
   render();             // list, header counts, background screen
   renderDriftBox();
   dbFocusCard();
@@ -1121,6 +1110,7 @@ function dbLetGo(id) {
     const restored = migrateTask(snapshot);
     commitTask(() => { tasks.splice(Math.min(idx, tasks.length), 0, restored); });
     dbHandled.delete(id); dbReviewed.delete(id);
+    if (id === dbIdeaId) dbIdeaSeen = false;
     render();
     if (driftBoxIsOpen()) { renderDriftBox(); dbFocusCard(); }
   });
@@ -1235,35 +1225,42 @@ function runUndo()       { const fn = undoFn; hideUndoToast(); if (fn) fn(); }
 // ─── RENDER ──────────────────────────────────────────────────────────────────
 
 function render() {
-  updateDriftBoxBadge();
+  renderTidy();
   renderMain();
   if (activeId && byId(activeId)) renderPanelContent(activeId);
 }
 
-// ─── MAIN SCREEN (v26 Contexts) ──────────────────────────────────────────────
-// One ranked list that re-ranks by focus mode (spec §4–§5.1).
+// ─── HOME (v27 spec §3) ──────────────────────────────────────────────────────
+// Five tasks at most. The mode re-ranks them; everything from number 6 down is one step away.
 
-const MOBILE_MQ = window.matchMedia('(max-width: 768px)');
-// Rows shown after #3 before "Show more": 16 on desktop, 7 on mobile (§5.1, §5.2)
-const foldRows = () => MOBILE_MQ.matches ? 7 : 16;
-const MODE_ORDER = ['quick', 'zone', 'focus'];   // energy order (mode cards only); axes elsewhere read I · U · S
+const MOBILE_MQ = window.matchMedia('(max-width: 768px)');    // old task panel and sheets, until steps 2–4
+const DESK_MQ   = window.matchMedia('(min-width: 1024px)');   // Home: desktop layout from here
+const HOME_MAX   = 5;
+const MODE_ORDER = ['quick', 'zone', 'focus'];
 const MODE_AXIS  = { quick:'s', zone:'u', focus:'i' };
-const MODE_ICONS = {
-  quick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
-  zone:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 9c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5-1.5"/><path d="M2 15c2.5-3 5-3 7.5 0s5 3 7.5 0 3.5-2 5-1.5"/></svg>',
-  focus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg>',
-};
+const BRICK_W    = [52, 76, 61, 84, 47, 69, 79, 56];   // widths only give the wall its rhythm, they mean nothing
+const TICK_SVG   = '<svg viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l6 6L20 2"/></svg>';
+const CLOSE_SVG  = '<svg class="mode-x" width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg>';
 
 function setMode(mode) {
-  // Tapping the active mode again returns to Balanced (§4.3)
+  // Pressing the active mode again returns to Balanced
   currentMode = (mode === currentMode || !MODES.includes(mode)) ? 'balanced' : mode;
-  foldOpen = false; heroPickerId = null;
+  heroPickerId = null;
   document.body.dataset.mode = currentMode;
   renderMain();
 }
 
-// Tasks that belong in the list: not done, not rated Someday (§4.2)
+// Tasks that belong in the ranked list: not done, not rated Someday
 function listTasks() { return tasks.filter(t => !t.done && !isDrifted(t)); }
+
+// Re-rendering replaces the buttons: give the focus back to the same one (keyboard use)
+function keepFocus(fn) {
+  const a = document.activeElement, act = a?.dataset?.action, id = a?.dataset?.id;
+  const box = act && a.closest('#home, #allScreen');
+  fn();
+  if (!box || document.contains(a)) return;
+  [...box.querySelectorAll(`[data-action="${act}"]`)].find(b => b.dataset.id === id)?.focus();
+}
 
 // ── Small building blocks ──
 
@@ -1272,208 +1269,221 @@ function slipLevel(t) {
   return r === null || r <= 1 ? '' : r >= 2 ? 'red' : 'amber';
 }
 
+// The rating in words: "Useful, now, effortless". In a mode, the word that sorts the list stands out.
+function wordsHtml(t) {
+  const active = MODE_AXIS[currentMode];
+  const words = [['i', IMP_WORDS[t.i]], ['u', URG_WORDS[t.u]], ['s', SIM_WORDS[t.s]]];
+  const heavy = k => k === 's' && isHeavy(t);
+  if (!active) {
+    return words.map(([k, w], n) => { const x = n ? w.toLowerCase() : w; return heavy(k) ? `<b>${x}</b>` : x; }).join(', ');
+  }
+  return words.map(([k, w]) => `<span class="word${k === active ? ' is-on' : heavy(k) ? ' is-heavy' : ''}">${w}</span>`).join(' ');
+}
+
+function saidHtml(t) {
+  if (currentMode !== 'balanced') return wordsHtml(t);
+  const sim = SIM_WORDS[t.s].toLowerCase();
+  return LEAD_SAID(IMP_WORDS[t.i].toLowerCase(), t.u, isHeavy(t) ? `<b>${sim}</b>` : sim);
+}
+
+// Desktop: the badge opens the rating. Phone: the whole row opens the task, so it is only a label.
 function slipBadgeHtml(t) {
-  const lvl = slipLevel(t); if (!lvl) return '';
-  return `<button class="slip-badge slip-${lvl}" data-action="open-drift-box" data-focus="${t.id}" title="${esc(SLIP_BADGE_TITLE)}">${esc(urgencyAgeLabel(t))}</button>`;
+  const label = urgencyAgeLabel(t); if (!label) return '';
+  return DESK_MQ.matches
+    ? `<button class="still" data-action="open-rating" data-id="${t.id}" title="${esc(SLIP_BADGE_TITLE)}">${esc(label)}</button>`
+    : `<span class="still">${esc(label)}</span>`;
 }
 
-function deepBadgeHtml(t)   { return isDeep(t) ? `<span class="deep-badge">${DEEP_BADGE}</span>` : ''; }
-function runningDotHtml(t)  { return timerTaskId === t.id ? '<span class="card-timer-dot" title="Block running"></span>' : ''; }
-
-function barsHtml(v, extraCls) {
-  return `<span class="mbars${extraCls ? ' ' + extraCls : ''}" aria-hidden="true">${[1,2,3,4].map(n => `<i${n <= v ? ' class="on"' : ''}></i>`).join('')}</span>`;
-}
-
-function ringHtml(sc, size, stroke) {
-  const r = (size - stroke) / 2, c = 2 * Math.PI * r, dash = Math.max(0, Math.min(100, sc)) / 100 * c;
-  return `<span class="ring" style="width:${size}px;height:${size}px">
-    <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
-      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--ring-track)" stroke-width="${stroke}"/>
-      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="${stroke}"
-        stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}" stroke-linecap="round" transform="rotate(-90 ${size/2} ${size/2})"/>
-    </svg>
-    <span class="ring-num">${sc}</span>
-  </span>`;
-}
-
-// I/U/S pills — axis order everywhere: Importance · Urgency · Simplicity (Eisenhower, §2.1)
-function axisPillsHtml(t, compact) {
-  const lvl = slipLevel(t), active = MODE_AXIS[currentMode];
-  const axes = [
-    ['i', AXIS_SHORT.i, IMP_WORDS[t.i], t.i, ''],
-    ['u', AXIS_SHORT.u, URG_WORDS[t.u], t.u, lvl ? 'slip-' + lvl : ''],
-    ['s', AXIS_SHORT.s, SIM_WORDS[t.s], t.s, ''],
-  ];
-  return `<div class="axis-pills${compact ? ' compact' : ''}">${axes.map(([k, short, word, v, cls]) =>
-    `<span class="axis-pill${active === k ? ' is-active' : ''}" title="${AXIS_NAME[k]}: ${word}">
-      <span class="axis-k">${short}</span>${compact ? '' : `<span class="axis-word">${word}</span>`}${barsHtml(v, cls)}
-    </span>`).join('')}</div>`;
+function tickHtml(t) {
+  return DESK_MQ.matches
+    ? `<button class="tick" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE}: ${esc(t.name)}"><span class="tick-box">${TICK_SVG}</span></button>`
+    : '';
 }
 
 // ── Sections ──
 
-function renderHeaderMeta(nActive) {
-  const d = g('hdrDate');
-  if (d) d.textContent = new Date().toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' });
-  const a = g('hdrActive'); if (a) a.textContent = HDR_ACTIVE(nActive);
+function buildModes() {
+  document.querySelectorAll('[data-modes]').forEach(nav => {
+    nav.innerHTML = MODE_ORDER.map(m =>
+      `<button class="mode-btn mode-${m}" data-action="set-mode" data-mode="${m}">${CLOSE_SVG}<i></i>${MODE_UI[m].name}</button>`).join('');
+  });
+}
+function renderModes() {
+  document.querySelectorAll('.mode-btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === currentMode));
 }
 
-function renderContext() {
-  const status = g('ctxStatus'), cards = g('modeCards'), title = g('viewTitle'), bar = g('modeBar');
-  const ui = MODE_UI[currentMode];
-  // Mobile view title (§5.2): mode name in the mode colour, one-line explanation, "× Balanced" pill
-  if (title) {
-    title.innerHTML = `<div class="vt-row"><h1 class="vt-name">${ui ? ui.name : BALANCED_TITLE}</h1>
-      ${ui ? `<button class="vt-back" data-action="back-balanced">${BACK_BALANCED_SHORT}</button>` : ''}</div>
-      <p class="vt-line">${ui ? ui.nudge : BALANCED_LINE_MOBILE}</p>`;
-  }
-  // Mobile bottom bar: the three mode tiles
-  if (bar) {
-    bar.innerHTML = MODE_ORDER.map(m => {
-      const mu = MODE_UI[m], on = currentMode === m;
-      return `<button class="mode-tile mode-${m}${on ? ' is-on' : ''}" data-action="set-mode" data-mode="${m}" aria-pressed="${on}">
-        <span class="mt-icon">${MODE_ICONS[m]}</span>
-        <span class="energy" aria-hidden="true">${[1,2,3].map(n => `<i${n <= mu.energy ? ' class="on"' : ''}></i>`).join('')}</span>
-        <span class="mt-name">${mu.name}</span>
-      </button>`;
-    }).join('');
-  }
-  if (status) {
-    status.innerHTML = currentMode === 'balanced'
-      ? `<strong>${BALANCED_TITLE}</strong> · ${BALANCED_LINE}`
-      : `<strong>${MODE_UI[currentMode].name}</strong> · ${MODE_UI[currentMode].nudge}
-         <button class="btn-back-balanced" data-action="back-balanced">${BACK_BALANCED}</button>`;
-  }
-  if (cards) {
-    cards.innerHTML = MODE_ORDER.map(m => {
-      const ui = MODE_UI[m], on = currentMode === m;
-      return `<button class="mode-card mode-${m}${on ? ' is-on' : ''}" data-action="set-mode" data-mode="${m}" aria-pressed="${on}">
-        <span class="mode-icon">${MODE_ICONS[m]}</span>
-        <span class="mode-text"><span class="mode-name">${ui.name}</span><span class="mode-state">${ui.state}</span></span>
-        <span class="energy" aria-label="${ui.energy} of 3 energy">${[1,2,3].map(n => `<i${n <= ui.energy ? ' class="on"' : ''}></i>`).join('')}</span>
-      </button>`;
-    }).join('');
-  }
+// "Can't wait": a task scoring 78 or more that isn't among the visible ones. It never moves the list.
+function renderCantWait(hiddenTasks) {
+  const t = hiddenTasks.filter(x => x.tier?.key === 'fire').sort((a, b) => b.sc - a.sc)[0];
+  g('cantWait').innerHTML = t
+    ? `<button class="cant-wait" data-action="open-panel" data-id="${t.id}"><b>${CANT_WAIT}</b><span>${esc(t.name)}</span></button>` : '';
 }
 
-// "Can't wait": Fire tasks that the current ranking pushed out of the top 3 (§4.4)
-function renderFireBanner(ranked) {
-  const el = g('fireBanner'); if (!el) return;
-  const top3 = new Set(ranked.slice(0, 3).map(t => t.id));
-  const out = ranked.filter(t => t.tier?.key === 'fire' && !top3.has(t.id)).sort((a, b) => b.sc - a.sc);
-  if (!out.length) { el.innerHTML = ''; return; }
-  const t = out[0];
-  el.innerHTML = `<div class="fire-banner" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}" role="button" tabindex="0">
-    <span class="fire-label">🔥 ${FIRE_BANNER}</span>
-    <span class="fire-name">${esc(t.name)}</span>${runningDotHtml(t)}
-    ${out.length > 1 ? `<span class="fire-more">(+${out.length - 1})</span>` : ''}
-    <span class="fire-score">${t.sc}</span>
+function leadHtml(t) {
+  const bricks = t.bricks || [];
+  const actions = heroPickerId === t.id
+    ? `<p class="lead-ask">${PICKER_LABEL}</p>
+       <div class="lead-times" role="group" aria-label="${PICKER_LABEL}">
+         ${[15, 25, 50].map(m => `<button class="lead-go" data-action="hero-pick-dur" data-mins="${m}">${m} min</button>`).join('')}
+       </div>
+       <button class="lead-cancel" data-action="hero-pick-cancel">${PICKER_CANCEL}</button>`
+    : `<div class="lead-actions">
+         <button class="lead-go" data-action="hero-start" data-id="${t.id}">${HERO_CTA}</button>
+         ${DESK_MQ.matches ? `<button class="lead-alt" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE}: ${esc(t.name)}">${TICK_SVG}${HERO_DONE}</button>` : ''}
+       </div>`;
+  return `<section class="lead${isHeavy(t) ? ' is-heavy' : ''}" data-task-id="${t.id}">
+    <div class="lead-body">
+      <p class="lead-kicker">${movedToday(t) ? MOVED_TODAY : MODE_UI[currentMode].kicker}</p>
+      <h1 class="lead-name"><button data-action="open-panel" data-id="${t.id}">${esc(t.name)}</button></h1>
+      <p class="lead-said">${saidHtml(t)}${slipBadgeHtml(t)}</p>
+      ${actions}
+    </div>
+    ${bricks.length ? `<div class="lead-bricks" role="img" aria-label="${BRICKS_ARIA(bricks.length)}">${
+      bricks.slice(-24).map((_, k) => `<i style="width:${BRICK_W[k % BRICK_W.length]}px"></i>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+function emptyHtml() {
+  return `<section class="lead">
+    <div class="lead-body">
+      <h1 class="lead-name">${EMPTY_TITLE}</h1>
+      <p class="lead-said">${EMPTY_TEXT}</p>
+      <div class="lead-actions"><button class="lead-go" data-action="open-capture">${NEW_TASK}</button></div>
+    </div>
+  </section>`;
+}
+
+function rowHtml(t, n) {
+  return `<div class="row${isHeavy(t) ? ' is-heavy' : ''}" data-task-id="${t.id}">
+    <span class="row-n">${n}</span>
+    <div class="row-body">
+      <button class="row-name" data-action="open-panel" data-id="${t.id}"><span>${esc(t.name)}</span></button>
+      <span class="row-words">${wordsHtml(t)}</span>${slipBadgeHtml(t)}
+    </div>
+    ${tickHtml(t)}
   </div>`;
 }
 
-function heroHtml(t) {
-  const ui = currentMode === 'balanced' ? null : MODE_UI[currentMode];
-  const kicker = ui ? ui.kicker : BALANCED_KICKER;
-  const picking = heroPickerId === t.id;
-  const action = picking
-    ? `<div class="hero-picker" role="group" aria-label="${PICKER_LABEL}">
-        <span class="hero-picker-label">${PICKER_LABEL}</span>
-        ${[15, 25, 50].map(m => `<button class="hero-dur${m === timerSelectedMins ? ' is-last' : ''}" data-action="hero-pick-dur" data-mins="${m}">${m} min</button>`).join('')}
-        <button class="hero-dur-cancel" data-action="hero-pick-cancel">${PICKER_CANCEL}</button>
-      </div>`
-    : `<button class="btn-onit" data-action="hero-start" data-id="${t.id}">${HERO_CTA}</button>`;
-  return `<article class="hero-card${isDeep(t) ? ' is-deep' : ''}" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}" role="button" tabindex="0">
-    ${ringHtml(t.sc, 104, 7)}
-    <div class="hero-body">
-      <div class="hero-kicker"><span>${kicker}</span>${deepBadgeHtml(t)}</div>
-      <h2 class="hero-title">${esc(t.name)}${runningDotHtml(t)}</h2>
-      <div class="hero-meta">${slipBadgeHtml(t)}<span class="hero-nudge">${tierUI(t.tier.key).nudge}</span></div>
-      ${axisPillsHtml(t, false)}
-      <div class="hero-actions">${action}</div>
-    </div>
-  </article>`;
-}
-
-function nextCardHtml(t, rank) {
-  return `<article class="next-card${isDeep(t) ? ' is-deep' : ''}" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}" role="button" tabindex="0">
-    ${ringHtml(t.sc, 48, 4)}
-    <div class="next-body">
-      <div class="next-top"><span class="next-rank">#${rank}</span>${deepBadgeHtml(t)}${slipBadgeHtml(t)}</div>
-      <div class="next-title">${esc(t.name)}${runningDotHtml(t)}</div>
-      ${axisPillsHtml(t, true)}
-    </div>
-    <button class="row-check" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE} — ${esc(t.name)}" title="${MARK_DONE}"></button>
-  </article>`;
-}
-
-function listRowHtml(t, rank) {
-  const lvl = slipLevel(t);
-  return `<div class="list-row${isDeep(t) ? ' is-deep' : ''}" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}" role="button" tabindex="0">
-    <span class="c-rank">${rank}</span>
-    <span class="c-task"><span class="c-name">${esc(t.name)}</span>${runningDotHtml(t)}${deepBadgeHtml(t)}${slipBadgeHtml(t)}</span>
-    <span class="c-sub" aria-hidden="true">${['i','u','s'].map(k => `<span class="c-sub-ax"><b>${AXIS_SHORT[k]}</b>${barsHtml(t[k], k === 'u' && lvl ? 'slip-' + lvl : '')}</span>`).join('')}${lvl ? `<span class="slip-badge slip-${lvl}">${esc(urgencyAgeLabel(t))}</span>` : ''}</span>
-    <span class="c-ax" title="${AXIS_NAME.i}: ${IMP_WORDS[t.i]}">${barsHtml(t.i)}</span>
-    <span class="c-ax" title="${AXIS_NAME.u}: ${URG_WORDS[t.u]}">${barsHtml(t.u, lvl ? 'slip-' + lvl : '')}</span>
-    <span class="c-ax" title="${AXIS_NAME.s}: ${SIM_WORDS[t.s]}">${barsHtml(t.s)}</span>
-    <span class="c-matter">${t.sc}</span>
-    <button class="row-check" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE} — ${esc(t.name)}" title="${MARK_DONE}"></button>
-  </div>`;
-}
-
-function renderList(rest) {
-  const el = g('listSection'); if (!el) return;
-  if (!rest.length) { el.innerHTML = ''; return; }
-  const fold = foldRows();
-  const shown = foldOpen ? rest : rest.slice(0, fold);
-  const hidden = rest.length - shown.length;
-  const active = MODE_AXIS[currentMode];
-  const col = (k, label) => `<span class="c-ax${active === k ? ' is-active' : ''}">${label}${active === k ? ' ▾' : ''}</span>`;
-  el.innerHTML = `
-    <div class="list-head-title">${LIST_TITLE}</div>
-    <div class="list-table${currentMode !== 'balanced' ? ' in-mode' : ''}">
-      <div class="list-row list-head" aria-hidden="true">
-        <span class="c-rank">#</span><span class="c-task">${COL_TASK}</span>
-        ${col('i', COL_IMP)}${col('u', COL_URG)}${col('s', COL_SIMP)}
-        <span class="c-matter${currentMode === 'balanced' ? ' is-active' : ''}">${COL_MATTER}${currentMode === 'balanced' ? ' ▾' : ''}</span><span></span>
-      </div>
-      ${shown.map((t, i) => listRowHtml(t, i + 4)).join('')}
-    </div>
-    ${rest.length > fold ? `<button class="fold-btn" data-action="fold-toggle" aria-expanded="${foldOpen}">
-      ${foldOpen ? FOLD_LESS : `<strong>${FOLD_MORE(hidden)}</strong> · ${FOLD_MORE_SUB}`}</button>` : ''}`;
-}
-
-function renderFoot() {
-  const el = g('ctxFoot'); if (!el) return;
-  const nDone = tasks.filter(t => t.done).length;
-  el.innerHTML = [
-    currentMode !== 'balanced' ? `<span>${BACK_NEXT_TIME}</span>` : '',
-    nDone ? `<button class="done-link" data-action="open-done">✓ ${DONE_LINK(nDone)}</button>` : '',
-  ].filter(Boolean).join('<span class="foot-sep">·</span>');
-}
-
-function renderMain() {
-  const pool = listTasks();
-  const ranked = sortByMode(pool, currentMode);
+function renderMain() { keepFocus(_renderMain); }
+function _renderMain() {
+  const ranked  = sortByMode(listTasks(), currentMode).map((t, k) => ({ t, n: k + 1 }));
   const running = timerTaskId !== null;
-  renderHeaderMeta(pool.length);
-  renderContext();
-  renderFireBanner(ranked);
+  // While a session runs, its task takes number 1's place; the others keep their own number
+  const leadId = running ? timerTaskId : ranked[0]?.t.id;
+  const lead   = byId(leadId);
+  const rest   = ranked.filter(x => x.t.id !== leadId).slice(0, HOME_MAX - 1);
+  const seen   = new Set([leadId, ...rest.map(x => x.t.id)]);
+  const further = ranked.filter(x => !seen.has(x.t.id));
+  const ideas   = tasks.filter(t => isDrifted(t)).sort((a, b) => b.sc - a.sc);
 
-  const hero = g('heroSlot'), next = g('nextCards');
-  if (!ranked.length) {
-    const nDrifted = tasks.filter(t => !t.done && isDrifted(t)).length;
-    hero.innerHTML = `<div class="empty-state">${nDrifted
-      ? `${EMPTY_ALL_DRIFT(nDrifted)} <button class="empty-cta" data-action="open-drift-box">${EMPTY_REVIEW}</button>`
-      : `${EMPTY_NONE} <button class="empty-cta" data-action="open-capture">${EMPTY_ADD}</button>`}</div>`;
-    next.innerHTML = '';
-    renderList([]);
-  } else {
-    // While a block runs, the session card takes the #1 slot (§5.6)
-    hero.innerHTML = running ? '' : heroHtml(ranked[0]);
-    next.innerHTML = ranked.slice(1, 3).map((t, i) => nextCardHtml(t, i + 2)).join('');
-    renderList(ranked.slice(3));
+  renderModes();
+  renderCantWait(further.map(x => x.t));
+  g('heroSlot').innerHTML = running ? '' : ranked.length ? leadHtml(ranked[0].t) : emptyHtml();
+  g('homeRows').innerHTML = rest.map(x => rowHtml(x.t, x.n)).join('');
+
+  const heavies = [lead, ...rest.map(x => x.t)].filter(t => t && isHeavy(t)).length;
+  const line = [ranked.length ? MODE_UI[currentMode].order : '', heavies >= 3 ? HEAVY_LINE(heavies) : ''].filter(Boolean).join(' ');
+  const el = g('homeLine');
+  if (el.textContent !== line) el.textContent = line;
+  el.classList.toggle('hidden', !line);
+
+  g('btnAll').textContent = ALL_LINK(further.length, ideas.length);
+  if (allIsOpen()) renderAll(further, ideas);
+  fitLead();
+}
+
+// Long names shrink to fit instead of breaking the screen: largest size that fits the block.
+function fitLead() {
+  const el = document.querySelector(timerTaskId !== null ? '#haloSessionCard .lead-name' : '#heroSlot .lead-name');
+  if (!el) return;
+  const body = el.closest('.lead-body'), desk = DESK_MQ.matches, session = timerTaskId !== null;
+  const maxH = desk ? (session ? 200 : 330) : (session ? 110 : 200);
+  const pad = parseFloat(getComputedStyle(body).paddingBottom);
+  const roomLeft = () => body.offsetTop + body.offsetHeight - pad - (body.lastElementChild.offsetTop + body.lastElementChild.offsetHeight);
+  const fits = px => {
+    el.style.fontSize = px + 'px';
+    return el.scrollWidth <= el.clientWidth && el.offsetHeight <= maxH && (!desk || roomLeft() >= 0);
+  };
+  el.style.overflowWrap = 'normal';
+  let lo = desk ? 28 : 20, hi = session ? (desk ? 72 : 36) : (desk ? 112 : 50);
+  if (!fits(hi)) {
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
+    if (!fits(lo)) el.style.overflowWrap = 'anywhere';
   }
-  renderFoot();
+}
+
+// A big monitor enlarges everything by a quarter at most; the rest becomes margin.
+function fitScreen() {
+  const k = DESK_MQ.matches ? Math.max(1, Math.min(1.25, innerWidth / 1440, innerHeight / 900)) : 1;
+  document.documentElement.style.setProperty('--k', k.toFixed(3));
+  fitLead();
+}
+
+// ─── TIDY UP ─────────────────────────────────────────────────────────────────
+// One door for what waits: New (captured, not rated) and A fresh look. The screens behind it
+// are still the old ones until v27 step 4.
+
+function renderTidy() {
+  const nNew = inbox.length, nLook = lookQueue().length, n = nNew + nLook;
+  g('tidyCount').textContent = n;
+  g('tidyCount').classList.toggle('hidden', !n);
+  g('btnTidy').setAttribute('aria-label', TIDY_ARIA(n));
+  g('btnTidyNew').textContent  = TIDY_NEW(nNew);
+  g('btnTidyLook').textContent = TIDY_LOOK(nLook);
+  if (!nNew || !nLook) closeTidy();
+}
+function openTidy() {
+  const nLook = lookQueue().length;
+  if (inbox.length && nLook) {
+    const open = g('tidyPop').classList.toggle('hidden') === false;
+    g('btnTidy').setAttribute('aria-expanded', open);
+    if (open) g('btnTidyNew').focus();
+  } else if (inbox.length) openTriage();
+  else openDriftBox();
+}
+function closeTidy() { g('tidyPop').classList.add('hidden'); g('btnTidy').setAttribute('aria-expanded', 'false'); }
+
+// ─── EVERYTHING ELSE ─────────────────────────────────────────────────────────
+
+const allIsOpen = () => !g('allScreen').classList.contains('hidden');
+function openAll() {
+  if (allIsOpen()) return;
+  g('allScreen').classList.remove('hidden');
+  g('home').inert = true;
+  renderMain();
+  g('allScreen').scrollTop = 0;
+  g('btnAllBack').focus({ preventScroll: true });
+}
+function closeAll() {
+  if (!allIsOpen()) return;
+  g('allScreen').classList.add('hidden');
+  g('home').inert = !g('welcome').classList.contains('hidden');
+  fitLead();
+  g('btnAll').focus({ preventScroll: true });
+}
+
+function renderAll(further, ideas) {
+  const nDone = tasks.filter(t => t.done).length;
+  g('allOrder').textContent = MODE_UI[currentMode].order;
+  g('allTasks').innerHTML = further.length ? further.map(x => rowHtml(x.t, x.n)).join('') : `<p class="all-none">${ALL_NO_TASKS}</p>`;
+  g('allIdeasTitle').textContent = ALL_IDEAS(ideas.length);
+  g('allIdeas').innerHTML = ideas.length ? ideas.map(t =>
+    `<button class="idea" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}">${esc(t.name)}</button>`).join('') : `<p class="all-none">${ALL_NO_IDEAS}</p>`;
+  g('btnAllDone').textContent = ALL_DONE(nDone);
+  g('btnAllDone').classList.toggle('hidden', !nDone);
+}
+
+// ─── MENU (···) ──────────────────────────────────────────────────────────────
+// One menu, two places: next to Tidy up on desktop, at the very bottom of Everything else on the phone.
+
+const menuEl = document.querySelector('.hdr-more');
+function placeMenu() {
+  const slot = g(DESK_MQ.matches ? 'menuSlotTop' : 'menuSlotAll');
+  if (menuEl.parentNode !== slot) { menuEl.open = false; slot.append(menuEl); }
+}
+function openMenu() {
+  if (!DESK_MQ.matches) openAll();
+  menuEl.open = true;
 }
 
 // ─── DELEGATED EVENT DISPATCHER ─────────────────────────────────────────────
@@ -1497,19 +1507,16 @@ document.addEventListener('click', e => {
     case 'open-trophy':      openTrophy(id);                                break;
     case 'reopen-from-done': e.stopPropagation(); reopenFromDone(id);       break;
     case 'set-mode':         setMode(el.dataset.mode);                      break;
-    case 'back-balanced':    setMode('balanced');                           break;
-    case 'fold-toggle':      foldOpen = !foldOpen; renderMain();            break;
     case 'hero-start':       e.stopPropagation(); heroShowPicker(id);       break;
     case 'hero-pick-dur':    e.stopPropagation(); heroPickDuration(parseInt(el.dataset.mins)); break;
     case 'hero-pick-cancel': e.stopPropagation(); heroHidePicker();         break;
-    case 'open-drift-box':   e.stopPropagation(); openDriftBox(el.dataset.focus || null); break;
+    case 'open-rating':      e.stopPropagation(); openRating(id);           break;
     case 'db-rate':          dbRate(id, +el.dataset.u);                     break;
     case 'db-done':          dbDone(id);                                    break;
     case 'db-letgo':         dbLetGo(id);                                   break;
     case 'db-seeall':        dbSeeAll = !dbSeeAll; renderDriftBox();        break;
     case 'db-close':         closeDriftBox();                               break;
     case 'open-capture':     openCapture();                                 break;
-    case 'open-done':        openDoneModal();                               break;
     case 'timer-stop':       timerStop(false);                              break;
   }
 });
@@ -1541,6 +1548,8 @@ function searchKeydown(e) {
 
 function selectSearchResult(id) { closeSearch(); const t = byId(id); if (t?.done) openTrophy(id); else openPanel(id); }
 
+const ratingWords = t => [IMP_WORDS[t.i], URG_WORDS[t.u].toLowerCase(), SIM_WORDS[t.s].toLowerCase()].join(', ');
+
 let _searchTimer = null;
 function renderSearch() {
   clearTimeout(_searchTimer);
@@ -1550,7 +1559,7 @@ function renderSearch() {
 function _doSearch() {
   const q=g('searchInput').value.trim().toLowerCase(), el=g('searchResults');
   searchSelectedIdx=-1;
-  if (!q) { searchResults=[]; el.innerHTML='<div class="search-empty">Type to search your tasks</div>'; return; }
+  if (!q) { searchResults=[]; el.innerHTML=`<div class="search-empty">${SEARCH_HINT}</div>`; return; }
   const scored=tasks.map(t => {
     const nm=t.name.toLowerCase().includes(q);
     const no=(t.note||'').toLowerCase().includes(q);
@@ -1560,22 +1569,18 @@ function _doSearch() {
   }).filter(Boolean).sort((a,b)=>a.rank-b.rank||b.t.sc-a.t.sc);
   searchResults=scored.map(s=>s.t);
   if (!scored.length) {
-    el.innerHTML=`<div class="search-empty">No tasks match "<strong>${q}</strong>"<br><span style="font-size:10px;margin-top:4px;display:block">Try a word from the task name, note, or a progress log</span></div>`;
+    el.innerHTML=`<div class="search-empty">${SEARCH_NONE(esc(q))}</div>`;
     return;
   }
-  const ZL={flow:'List',deep:'Deep',drift:'Drift box'};
-  const placeOf=t=>isDrifted(t)||(slipRatio(t)??0)>1?'drift':isDeep(t)?'deep':'flow';
   el.innerHTML=scored.map(({t,nm,no,bk})=>{
-    const zone=placeOf(t);
     let mc='';
     if (!nm&&no&&t.note)     { const i=t.note.toLowerCase().indexOf(q); mc=`Note: ${t.note.slice(Math.max(0,i-20),i+40).trim()}`; }
     else if (!nm&&bk) { const b=t.bricks.find(b=>(b.text||'').toLowerCase().includes(q)); if (b?.text) mc=`Progress: ${b.text.slice(0,50)}`; }
     return `<div class="search-result${t.done?' sr-done':''}" data-action="select-search" data-id="${t.id}">
-      <span class="sr-score" style="color:${tierUI(t.tier.key).color||'var(--muted)'}">${t.sc}</span>
       <div class="sr-body">
-        <div class="sr-name">${nm?highlight(esc(t.name),q):t.name}${t.done?' <span style="font-size:10px;color:var(--muted)">✓ done</span>':''}</div>
-        <div class="sr-meta"><span class="sr-zone sr-zone-${zone}">${ZL[zone]}</span><span class="sr-tier">${(tierUI(t.tier.key).label||'').split(' ')[0]} ${(tierUI(t.tier.key).label||'').replace(/^[^ ]+ /,'')}</span></div>
-        ${mc?`<div class="sr-match-context">${highlight(esc(mc),q)}</div>`:''}
+        <div class="sr-name">${nm?highlight(esc(t.name),esc(q)):esc(t.name)}</div>
+        <div class="sr-meta">${t.done ? HERO_DONE : ratingWords(t)}</div>
+        ${mc?`<div class="sr-match-context">${highlight(esc(mc),esc(q))}</div>`:''}
       </div>
     </div>`;
   }).join('');
@@ -1590,6 +1595,9 @@ document.addEventListener('keydown', e => {
     // This fallback covers non-overlay layers only.
     if (driftBoxIsOpen()) { closeDriftBox(); return; }
     if (captureOpen) { closeCapture(); return; }
+    if (!g('tidyPop').classList.contains('hidden')) { closeTidy(); g('btnTidy').focus(); return; }
+    if (menuEl.open) { menuEl.open = false; menuEl.querySelector('summary').focus(); return; }
+    if (allIsOpen()) { closeAll(); return; }
     quickInput.blur(); return;
   }
   if (inInput || !g('welcome').classList.contains('hidden')) return;
@@ -1618,18 +1626,21 @@ g('btnExport').addEventListener('click', exportData);
 g('btnReset').addEventListener('click', () => { mmConfirm(RESET_CONFIRM, clearSave); });
 g('importInput').addEventListener('change', importData);
 
-// Header entries: Drift box · Inbox · + Add
-g('btnDriftBox').addEventListener('click', () => openDriftBox());
-g('btnInbox').addEventListener('click', openTriage);
+// Top bar and Everything else
+g('btnTidy').addEventListener('click', openTidy);
+g('btnTidyNew').addEventListener('click',  () => { closeTidy(); openTriage(); });
+g('btnTidyLook').addEventListener('click', () => { closeTidy(); openDriftBox(); });
 g('btnAdd').addEventListener('click', () => captureOpen ? closeCapture() : openCapture());
-
-// List rows are role="button" divs: Enter / Space open them like a click
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  const row = e.target.closest && e.target.closest('.ctx-main [role="button"][data-action]');
-  if (!row || e.target !== row) return;
-  e.preventDefault(); row.click();
+g('btnAll').addEventListener('click', openAll);
+g('btnAllBack').addEventListener('click', closeAll);
+g('btnAllDone').addEventListener('click', openDoneModal);
+// A click elsewhere closes what is open in the top bar
+document.addEventListener('click', e => {
+  if (!e.target.closest('.tidy')) closeTidy();
+  if (DESK_MQ.matches && menuEl.open && !e.target.closest('.hdr-more, .confirm-overlay')) menuEl.open = false;
 });
+// On the phone the menu opens downward at the very bottom: bring it into view
+menuEl.addEventListener('toggle', () => { if (menuEl.open && !DESK_MQ.matches) menuEl.scrollIntoView({ block: 'end' }); });
 
 // Drift box panel + undo toast
 g('driftBoxOverlay').addEventListener('click', maybeCloseDriftBox);
@@ -1708,11 +1719,6 @@ g('pfBtnStop').addEventListener('click', () => timerStop(false));
 g('hmtOpen').addEventListener('click', () => { if (timerTaskId) openPanel(timerTaskId); });
 g('hmtStop').addEventListener('click', () => timerStop(false));
 g('hscBtnPause').addEventListener('click', timerPauseToggle);
-// Session card open — click anywhere on countdown area opens the task panel
-g('haloSessionCard').addEventListener('click', e => {
-  if (!e.target.closest('button') && timerTaskId) openPanel(timerTaskId);
-});
-
 g('btnApplyScore').addEventListener('click', applyScoreEdit);
 
 } catch(err) { console.error('[MM] Listener setup failed:', err); }
@@ -1751,10 +1757,8 @@ function captureRateNow() {
 }
 g('btnCaptureInbox').addEventListener('click', () => { quickCapture(); quickInput.focus(); });
 g('btnCaptureRate').addEventListener('click', captureRateNow);
-// Mobile "+" sheet also holds the Inbox entry and Search (§5.2, §5.4)
-g('btnSheetSearch').addEventListener('click', () => { closeCapture(); openSearch(); });
-// Switching between phone and desktop widths changes the fold size
-MOBILE_MQ.addEventListener('change', () => { foldOpen = false; renderMain(); updateHeaderOffset(); });
+// Phone ↔ desktop: ticks, badges and the menu change place
+DESK_MQ.addEventListener('change', () => { placeMenu(); render(); fitScreen(); });
 // Click outside the popover closes it
 document.addEventListener('mousedown', e => {
   if (captureOpen && !e.target.closest('#captureRow, #btnAdd')) closeCapture();
@@ -1762,23 +1766,27 @@ document.addEventListener('mousedown', e => {
 
 // ─── BOOT ────────────────────────────────────────────────────────────────────
 
-function updateHeaderOffset() {
-  const h=document.querySelector('header'); if (!h) return;
-  const hh=h.offsetHeight;
-  document.documentElement.style.setProperty('--header-h', hh+'px');
-  const app=document.querySelector('.app'); if (app) app.style.paddingTop=hh+'px';
-}
+// Words that never change
+const put = (id, text) => { g(id).textContent = text; };
+put('tidyLabel', TIDY_LABEL); put('addLabel', NEW_TASK); put('appVersion', `${APP_NAME} ${APP_VERSION}`);
+put('allTitle', ALL_TITLE); put('allBackLabel', ALL_BACK); put('allTasksTitle', ALL_TASKS); put('btnSearch', SEARCH_OPEN);
+put('hscKicker', SESSION_KICKER); put('hmtStop', SESSION_STOP); put('hmtOpen', SESSION_OPEN);
+g('btnAdd').setAttribute('aria-label', NEW_TASK);
+g('searchInput').placeholder = SEARCH_HINT;
+buildModes(); placeMenu();
+window.addEventListener('resize', fitScreen);
+document.fonts.ready.then(fitScreen);
+// "Moved forward today." stops at midnight, and ratings pass their horizon, even if the app stays open
+let shownDay = new Date().toDateString();
+setInterval(() => { const d = new Date().toDateString(); if (d !== shownDay) { shownDay = d; render(); } }, 30000);
 
-updateHeaderOffset();
-document.fonts.ready.then(updateHeaderOffset);
-window.addEventListener('resize', updateHeaderOffset);
 load();
 rebuildTaskMap();
 
 // A new device starts empty: sync.js shows the welcome screen (no demo tasks since v26.2)
 document.body.dataset.mode = currentMode;   // every launch starts in Balanced
+fitScreen();
 render();
-renderInbox();
 timerRestore();
 if (typeof Sync !== 'undefined') Sync.start();   // v26.2 — no-op when not signed in
 
