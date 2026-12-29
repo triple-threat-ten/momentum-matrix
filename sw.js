@@ -1,6 +1,6 @@
 // To Be Frank — Service Worker
 // Bump CACHE_NAME on every deploy to force cache refresh for returning users.
-const CACHE_NAME = 'tbf-v27-s1';
+const CACHE_NAME = 'tbf-v27-s1b';
 
 const STATIC_FILES = [
   './',
