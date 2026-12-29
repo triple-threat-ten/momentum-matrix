@@ -178,7 +178,7 @@ const RESET_CONFIRM        = 'Wipe all tasks and inbox? This cannot be undone.';
 
 // ═══ SYNC (v26.2 — spec claude/halo-inbox-sync-v1-spec.md §3) ═══════════════
 // First-pass strings; the full copy pass happens in build session ④.
-const SYNC_SIGNIN_BTN   = '⇅ sync across devices';
+const SYNC_SIGNIN_BTN   = '⇅ sign in or create an account';
 const SYNC_EMAIL_PH     = 'your email';
 const SYNC_SEND_BTN     = 'email me a code';
 const SYNC_SIGNOUT_BTN  = 'sign out';
@@ -216,6 +216,9 @@ const WELCOME_BACK       = 'Use another email or get a new code';
 const WELCOME_BUSY       = 'Signing you in…';
 const WELCOME_LOCAL      = 'Try it without an account';
 const WELCOME_LOCAL_HINT = 'Your tasks stay on this device only, and some browsers erase them if you don’t come back for a while.';
+// Line above the list while not signed in
+const ACCOUNT_BAR_LOCAL   = ['Your tasks are on this device only.', 'Sign in or create an account'];
+const ACCOUNT_BAR_EXPIRED = ['You’re signed out. New changes stay on this device.', 'Sign in again'];
 const WELCOME_CONTINUE   = 'Continue without an account';
 const WELCOME_CONTINUE_HINT = (what, n) => `You have ${what} on this device. ${n === 1 ? 'It stays' : 'They stay'} here only, and some browsers erase ${n === 1 ? 'it' : 'them'} if you don’t come back for a while.`;
 // First sign-in on a device that already has its own tasks. Buttons: [label, explanation]

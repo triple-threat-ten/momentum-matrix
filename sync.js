@@ -444,6 +444,25 @@ const Sync = (() => {
     g('welcomeLocalHint').textContent = n || m ? WELCOME_CONTINUE_HINT(_syncCount({ tasks: n, inbox: m }), n + m) : WELCOME_LOCAL_HINT;
   }
 
+  // One line above the list: where the tasks live, and the way back to sign-in.
+  function renderAccountBar() {
+    const again = expired(), show = again || (!linkedUserId() && !welcomeNeeded());
+    g('accountBar').classList.toggle('hidden', !show);
+    if (!show) return;
+    const [text, button] = again ? ACCOUNT_BAR_EXPIRED : ACCOUNT_BAR_LOCAL;
+    g('accountBarText').textContent = text; g('btnAccountBar').textContent = button;
+  }
+
+  // Never signed in here → the sign-in screen. Signed out by an expired session → the
+  // form in the menu, because this device is still tied to its account.
+  function openSignIn() {
+    const menu = document.querySelector('.hdr-more');
+    if (expired()) { menu.open = true; if (g('syncCodeForm').classList.contains('hidden')) showEmailForm(FORMS.menu); return; }
+    menu.open = false;
+    ls.del(K.local); renderStatus();
+    if (g('welcomeCodeForm').classList.contains('hidden')) g('welcomeEmail').focus();
+  }
+
   function useLocally() { ls.set(K.local, true); ls.del(K.pending); renderStatus(); if (!tasks.length && !inbox.length) openCapture(); }
 
   // The device was emptied (sign out, reset): back to the first screen.
@@ -669,7 +688,7 @@ const Sync = (() => {
     const who = g('syncWho');
     if (who) { const email = ls.get(K.email, ''); who.textContent = signedIn && email ? email : ''; who.classList.toggle('hidden', !(signedIn && email)); }
     if (signedIn && !again) { g('syncForm')?.classList.add('hidden'); g('syncCodeForm')?.classList.add('hidden'); }
-    renderWelcome();
+    renderWelcome(); renderAccountBar();
   }
 
   function wireMenu() {
@@ -679,7 +698,7 @@ const Sync = (() => {
     set('btnSyncVerify', SYNC_VERIFY_BTN);
     const cd = g('syncCode'); if (cd) cd.placeholder = SYNC_CODE_PH;
     g('btnSyncSignIn')?.addEventListener('click', () => {
-      if (g('syncForm').classList.contains('hidden')) showEmailForm(FORMS.menu); else g('syncForm').classList.add('hidden');
+      if (!g('syncForm').classList.contains('hidden')) g('syncForm').classList.add('hidden'); else openSignIn();
     });
     for (const ui of Object.values(FORMS)) {
       g(ui.form).addEventListener('submit', e => {
@@ -697,6 +716,7 @@ const Sync = (() => {
     g('welcomeCode').placeholder = SYNC_CODE_PH;
     g('btnWelcomeBack').addEventListener('click', () => showEmailForm(FORMS.welcome));
     g('btnWelcomeLocal').addEventListener('click', useLocally);
+    g('btnAccountBar').addEventListener('click', openSignIn);
     g('btnSyncSignOut')?.addEventListener('click', signOut);
     g('btnSyncDelete')?.addEventListener('click', deleteCloudData);
     // Opening the menu refreshes the status line, and checks for news at the same time
@@ -715,7 +735,7 @@ const Sync = (() => {
     g('welcomeEmail').value = ls.get(K.email, '');
     // The page was reloaded between the email and the code: go back to the code step
     const sent = ls.get(K.pending, null);
-    if (sent && Date.now() - sent.at < CODE_LIFE_MS) showCodeForm(sent.email, welcomeNeeded() ? FORMS.welcome : FORMS.menu);
+    if (sent && Date.now() - sent.at < CODE_LIFE_MS) showCodeForm(sent.email, linkedUserId() ? FORMS.menu : FORMS.welcome);
     // First launch after an earlier v26.2 build: the inbox starts syncing now
     if (linkedUserId() && hashes.v !== 2) save();
     if (!window.supabase || !window.supabase.createClient) {

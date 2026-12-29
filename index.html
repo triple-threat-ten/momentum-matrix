@@ -89,6 +89,11 @@
        MAIN — ranked list, re-ranked by focus mode (v26 Contexts)
   ══════════════════════════════════════════════════════════════ -->
   <main class="ctx-main" id="ctxMain">
+    <!-- v26.2: visible way back to sign-in while tasks live on this device only (wired by sync.js) -->
+    <div class="account-bar hidden" id="accountBar">
+      <span id="accountBarText"></span>
+      <button type="button" id="btnAccountBar"></button>
+    </div>
 
     <section class="ctx-section" aria-label="Focus mode">
       <div class="view-title" id="viewTitle"></div>
