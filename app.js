@@ -1559,8 +1559,17 @@ function openReview(id, after = null) {
   g('reviewScreen').classList.remove('hidden');
   setBehind(true);
   renderReview();
+  placeReview();
   g('reviewScreen').scrollTop = 0;
   g('btnReviewYes').focus({ preventScroll: true });
+}
+// Desktop: just above the middle of the screen. Set on opening only, so nothing jumps while the wall is edited.
+function placeReview() {
+  const box = document.querySelector('.review-in');
+  box.style.paddingTop = '';
+  if (!DESK_MQ.matches) return;
+  const used = document.querySelector('.review-cols').getBoundingClientRect().bottom - g('btnReviewBack').getBoundingClientRect().top;
+  box.style.paddingTop = Math.max(24, Math.round((innerHeight - used) * .42)) + 'px';
 }
 function closeReview() {
   if (reviewId === null) return;
@@ -1986,7 +1995,7 @@ g('searchInput').placeholder = SEARCH_HINT;
 put('reviewBackLabel', REVIEW_BACK); put('btnReviewYes', REVIEW_YES); put('finishTitle', FINISH_TITLE); put('btnFinishBack', FINISH_BACK);
 g('btnHomeSearch').setAttribute('aria-label', SEARCH_OPEN); g('btnLogo').setAttribute('aria-label', LOGO_ARIA); g('menuBtn').setAttribute('aria-label', MENU_ARIA);
 buildModes();
-window.addEventListener('resize', fitScreen);
+window.addEventListener('resize', () => { fitScreen(); if (reviewId !== null) placeReview(); });
 document.fonts.ready.then(fitScreen);
 // The account line or Can't wait can appear later and take some of number 1's room
 new ResizeObserver(() => { if (DESK_MQ.matches) fitLead(); }).observe(g('heroSlot'));

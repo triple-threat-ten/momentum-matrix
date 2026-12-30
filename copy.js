@@ -1,7 +1,7 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
 // v27 — To Be Frank. Strings follow claude/podium-v27-spec.md.
 const APP_NAME    = 'To Be Frank';
-const APP_VERSION = 'v27 preview · step 1e';
+const APP_VERSION = 'v27 preview · step 1f';
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
