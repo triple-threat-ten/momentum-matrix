@@ -101,22 +101,76 @@
   <nav class="modes modes-bottom" data-modes aria-label="What are you up for"></nav>
 </div>
 
-    <!-- Capture popover (spec §5.4) — ↵ saves to New, ⇧↵ / Rate now opens the task panel -->
-    <div class="capture-pop hidden" id="captureRow" role="dialog" aria-label="Capture a task">
-      <div class="quick-capture-wrap" id="captureWrap">
-        <span class="quick-capture-icon">⚡</span>
-        <input class="quick-capture-input" id="quickInput" type="text"
-          placeholder="What's on your mind?" aria-label="New task"
-          autocomplete="off" spellcheck="false" />
+  <!-- QUICK CAPTURE (spec §4.1) — full screen on the phone, a small window on desktop. Enter saves to New. -->
+  <div class="cap hidden" id="captureRow" role="dialog" aria-modal="true" aria-labelledby="capLabel">
+    <div class="cap-box" id="captureBox">
+      <div class="cap-blue">
+        <div class="cap-top"><label id="capLabel" for="quickInput"></label><button class="cap-x" id="btnCaptureClose"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 2l14 14M16 2L2 16"/></svg></button></div>
+        <textarea id="quickInput" autocomplete="off" spellcheck="false" enterkeyhint="done"></textarea>
       </div>
-      <div class="capture-actions">
-        <span class="capture-hint"><kbd class="qch-key">↵</kbd> New · <kbd class="qch-key">⇧↵</kbd> Rate now</span>
-        <button class="capture-btn" id="btnCaptureInbox">Save to New</button>
-        <button class="capture-btn capture-btn-primary" id="btnCaptureRate">Rate now</button>
+      <div class="cap-go">
+        <button class="cap-save" id="btnCaptureInbox"><span id="capSaveLabel"></span><kbd aria-hidden="true">Enter</kbd></button>
+        <button class="cap-rate" id="btnCaptureRate"></button>
       </div>
     </div>
+  </div>
 
-  <!-- EVERYTHING ELSE — from number 6 down, ideas, finished tasks (basic version; v27 step 4 completes it) -->
+  <!-- RATING A NEW TASK (spec §4.2) — nothing is chosen at the start; the name reacts to each answer -->
+  <section class="rate hidden" id="rateScreen" role="dialog" aria-modal="true" aria-labelledby="rateName">
+    <div class="rate-in">
+      <div class="rate-top"><button class="back" id="btnRateBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span class="logo" aria-hidden="true">TBF<i></i></span></button><span class="rate-pos" id="ratePos"></span></div>
+      <div class="rate-hero" id="rateHero">
+        <div class="rate-line" aria-hidden="true"></div>
+        <div class="rate-levels" id="rateLevels" aria-hidden="true"></div>
+        <h1 class="rate-name" id="rateName"></h1>
+        <span class="rate-name rate-ghost" id="rateGhost" aria-hidden="true"></span>
+      </div>
+      <div class="rate-board">
+        <div class="axes" id="rateAxes"></div>
+        <div class="rate-end"><div class="score-line"><span data-score-label></span><div class="score-bar" aria-hidden="true"><i id="rateBar"></i></div><b id="rateScore"></b></div><button class="rate-go" id="btnRateGo"></button></div>
+      </div>
+      <div class="rate-more hidden" id="rateMore"><button id="btnRateSkip"></button><button id="btnRateLetGo"></button></div>
+    </div>
+  </section>
+
+  <!-- WHERE IT LANDS (spec §4.3) -->
+  <section class="land hidden" id="landScreen" role="dialog" aria-modal="true" aria-labelledby="landTitle">
+    <div class="land-in">
+      <button class="back" id="btnLandBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span class="logo" aria-hidden="true">TBF<i></i></span></button>
+      <div class="land-say"><h1 class="land-title" id="landTitle"></h1><p class="land-line" id="landLine"></p></div>
+      <div class="land-rows" id="landRows"></div>
+      <button class="land-ok" id="btnLandOk"></button>
+    </div>
+  </section>
+
+  <!-- TASK PAGE (spec §5) -->
+  <section class="task hidden" id="taskScreen" role="dialog" aria-modal="true" aria-labelledby="taskName">
+    <div class="task-in">
+      <div class="task-block">
+        <div class="task-top"><button class="back" id="btnTaskBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span class="logo" aria-hidden="true">TBF<i></i></span></button><b class="task-rank" id="taskRank" aria-live="polite"></b></div>
+        <h1 class="task-name" id="taskName"></h1>
+        <div class="task-rating" id="taskRating">
+          <button class="tr-head" id="btnTaskRate" aria-expanded="false" aria-controls="taskAxes"><span class="tr-title"><span id="taskRateTitle"></span><u id="taskRateAct"></u></span><span class="tr-cells" id="taskCells"></span></button>
+          <div class="axes hidden" id="taskAxes"></div>
+          <p class="tr-aged hidden" id="taskAged"></p>
+        </div>
+        <div class="score-line"><span data-score-label></span><div class="score-bar" aria-hidden="true"><i id="taskBar"></i></div><b id="taskScore"></b></div>
+        <div class="task-go" id="taskGo"></div>
+      </div>
+      <div class="task-side">
+        <div class="task-note"><label for="taskNote" id="taskNoteLabel"></label><textarea id="taskNote" rows="3"></textarea></div>
+        <div class="task-plan">
+          <div class="plan-h"><h2 data-blueprint></h2><span id="planCount"></span></div>
+          <p class="plan-hint" id="planHint"></p>
+          <form class="plan-form" id="planForm"><input id="planInput" type="text" maxlength="200" autocomplete="off" enterkeyhint="done"><button type="submit" id="btnPlanAdd"></button></form>
+          <div class="wall" id="taskWall"></div>
+        </div>
+        <button class="task-letgo" id="btnTaskLetGo"></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- EVERYTHING ELSE — from number 6 down, Someday, finished tasks (basic version; v27 step 4 completes it) -->
   <section class="all hidden" id="allScreen" role="dialog" aria-modal="true" aria-labelledby="allTitle">
     <div class="all-in">
       <div class="all-top">
@@ -140,13 +194,13 @@
     </div>
   </section>
 
-  <!-- FINISHING — a task with bricks or steps shows its Blueprint first (F-019) -->
+  <!-- FINISHING — a task with steps shows its Blueprint first (F-019) -->
   <section class="review hidden" id="reviewScreen" role="dialog" aria-modal="true" aria-labelledby="reviewName">
     <div class="review-in">
       <button class="all-back" id="btnReviewBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span id="reviewBackLabel"></span></button>
       <div class="review-cols">
         <div class="review-head"><h1 class="review-name" id="reviewName"></h1><p class="review-line" id="reviewLine" aria-live="polite"></p></div>
-        <div class="review-wall" id="reviewWall"></div>
+        <div class="review-plan"><h2 class="wall-title" data-blueprint></h2><div class="wall" id="reviewWall"></div></div>
         <div class="review-go"><button id="btnReviewYes"></button></div>
       </div>
     </div>
@@ -270,7 +324,7 @@
       <div class="done-modal-sub" id="doneSub"></div>
     </div>
     <div class="done-modal-divider"></div>
-    <div class="done-modal-section-label">// completed tasks</div>
+    <div class="done-modal-section-label">// finished tasks</div>
     <div id="doneTaskList"></div>
     <div class="done-modal-reopen-hint" style="display:none"></div>
   </div>
@@ -288,253 +342,14 @@
     </div>
     <div class="trophy-body">
       <div class="trophy-kpis" id="trKpis"></div>
-      <div class="trophy-section">// momentum timeline</div>
+      <div class="trophy-section">// along the way</div>
       <div class="timeline-outer" id="trTimeline"></div>
-      <div class="trophy-section">// bricks laid</div>
+      <div class="trophy-section">// steps ticked</div>
       <div class="trophy-bricks" id="trBricks"></div>
       <button class="btn-trophy-reopen" id="btnTrophyReopen">↩ Reopen this task</button>
     </div>
   </div>
 </div>
-
-<!-- DETAIL PANEL -->
-<div class="overlay hidden" id="overlay">
-  <div class="panel" id="panel">
-    <div class="panel-handle" id="panelHandle" aria-hidden="true"></div>
-
-    <!-- Triage mode bar — flush top, full width -->
-    <div class="panel-triage-bar hidden" id="panelTriageBar">
-      <span class="panel-triage-progress" id="panelTriageProgress"></span>
-      <span class="panel-triage-divider"></span>
-      <span class="panel-triage-age" id="panelTriageAge"></span>
-      <span class="panel-triage-label">TRIAGE</span>
-    </div>
-
-    <div class="panel-static">
-      <button class="panel-close" id="btnPanelClose" style="display:none">×</button>
-
-      <!-- Panel menu — chevron reveals close / done / delete -->
-      <div class="panel-menu-wrap" id="panelMenuWrap">
-        <button class="panel-menu-btn" id="btnPanelMenu" title="More options">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="6 9 12 15 18 9"/>
-          </svg>
-        </button>
-        <div class="panel-menu-dropdown hidden" id="panelMenuDropdown">
-          <button class="panel-menu-item" id="pmClose">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Close
-          </button>
-          <button class="panel-menu-item panel-menu-item--done" id="pmDone">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            Mark done
-          </button>
-          <div class="panel-menu-divider"></div>
-          <button class="panel-menu-item panel-menu-item--delete" id="pmDelete">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
-            Delete task
-          </button>
-        </div>
-      </div>
-
-      <div class="panel-header">
-        <div class="panel-orb-col">
-          <svg class="panel-orb-svg" width="110" height="110" viewBox="0 0 120 120">
-            <circle class="score-orb-bg"     cx="60" cy="60" r="48"/>
-            <circle class="score-orb-ring"   id="pOrbRing" cx="60" cy="60" r="44"
-              stroke-dasharray="276.5" stroke-dashoffset="276.5" stroke="#787888"/>
-            <circle class="score-orb-circle" id="pOrbCircle" cx="60" cy="60" r="6"
-              fill="#787888" opacity="0.18"/>
-            <text   class="score-orb-number" id="pOrbNum" x="60" y="60"
-              font-size="26" fill="#8B90A0">—</text>
-          </svg>
-        </div>
-        <div class="panel-info-col">
-          <div class="panel-tier" id="pTier"></div>
-          <textarea class="panel-name-input" id="pNameInput" rows="1"
-            spellcheck="false" autocomplete="off"
-            oninput="autoResize(this)"
-            onblur="commitNameEdit()"
-            onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.blur();}"></textarea>
-          <div class="panel-nudge" id="pNudge"></div>
-          <textarea class="panel-note" id="pNote" rows="1"
-            placeholder="Add a note…"
-            spellcheck="false"
-            oninput="autoResize(this)"
-            onblur="commitNoteEdit()"></textarea>
-        </div>
-      </div>
-
-      <!-- v26.1 mobile panel (≤768px): slipping line + Rating / Bricks tabs -->
-      <div class="pm-slip hidden" id="pSlipLine"></div>
-      <div class="pm-tabs" role="tablist" aria-label="Task sections">
-        <button class="pm-tab is-on" id="pMTabRating" role="tab" aria-selected="true" aria-controls="pTabScore"></button>
-        <button class="pm-tab" id="pMTabBricks" role="tab" aria-selected="false" aria-controls="pTabProgress"><span id="pMTabBricksLbl"></span><i class="pm-dot hidden" id="pMTabDot" aria-hidden="true"></i></button>
-      </div>
-
-      <div class="panel-ctx-bar" id="panelCtxBar">
-        <button class="panel-ctx-cell" id="pCtxScore"    onclick="openPanelTab('score')"    aria-pressed="false">
-          <span class="panel-ctx-val" id="pCtxScoreVal">—</span>
-          <span class="panel-ctx-name">Score</span>
-        </button>
-        <button class="panel-ctx-cell" id="pCtxProgress" onclick="openPanelTab('progress')" aria-pressed="false">
-          <span class="panel-ctx-val" id="pCtxProgressVal">0</span>
-          <span class="panel-ctx-name">Bricks</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="panel-scroll">
-      <div class="panel-accordion-body">
-
-        <div class="panel-acc-panel hidden" id="pTabScore">
-          <!-- v26.1 mobile: segmented buttons replace the sliders; tap saves (view mode) -->
-          <div class="pm-seg-wrap" id="pSegWrap">
-            <div class="pm-seg-name" id="pSegLblI"></div>
-            <div class="pm-seg" id="pSegI" role="radiogroup" aria-labelledby="pSegLblI"></div>
-            <div class="pm-seg-name" id="pSegLblU"></div>
-            <div class="pm-seg" id="pSegU" role="radiogroup" aria-labelledby="pSegLblU"></div>
-            <div class="pm-urg-age hidden" id="pUrgAge"></div>
-            <div class="pm-seg-name" id="pSegLblS"></div>
-            <div class="pm-seg" id="pSegS" role="radiogroup" aria-labelledby="pSegLblS"></div>
-            <button class="pm-nudge hidden" id="pBrickNudge" type="button"></button>
-          </div>
-          <div class="panel-section-label">// adjust score</div>
-          <div class="csliders">
-            <div class="cslider-row">
-              <div class="cslider-head">
-                <span class="cslider-name axis-imp">Importance</span>
-                <span class="cslider-word axis-imp" id="eImpWord"></span>
-              </div>
-              <input type="range" id="eImp" min="1" max="4" step="1" value="2" oninput="updateEditPreview()"/>
-              <div class="cslider-ticks">
-                <span class="cslider-tick" data-dim="eimp" data-val="1">Trivial</span>
-                <span class="cslider-tick" data-dim="eimp" data-val="2">Useful</span>
-                <span class="cslider-tick" data-dim="eimp" data-val="3">Important</span>
-                <span class="cslider-tick" data-dim="eimp" data-val="4">Critical</span>
-              </div>
-            </div>
-            <div class="cslider-row">
-              <div class="cslider-head">
-                <span class="cslider-name axis-urg">Urgency</span>
-                <span class="cslider-word axis-urg" id="eUrgWord"></span>
-              </div>
-              <input type="range" id="eUrg" min="1" max="4" step="1" value="2" oninput="updateEditPreview()"/>
-              <div class="cslider-ticks">
-                <span class="cslider-tick" data-dim="eurg" data-val="1">Someday</span>
-                <span class="cslider-tick" data-dim="eurg" data-val="2">Later</span>
-                <span class="cslider-tick" data-dim="eurg" data-val="3">Soon</span>
-                <span class="cslider-tick" data-dim="eurg" data-val="4">Now</span>
-              </div>
-            </div>
-            <div class="cslider-row">
-              <div class="cslider-head">
-                <span class="cslider-name axis-sim">Simplicity</span>
-                <span class="cslider-word axis-sim" id="eSimWord"></span>
-              </div>
-              <input type="range" id="eSim" min="1" max="4" step="1" value="3" oninput="updateEditPreview()"/>
-              <div class="cslider-ticks">
-                <span class="cslider-tick" data-dim="esim" data-val="1">Heavy</span>
-                <span class="cslider-tick" data-dim="esim" data-val="2">Tricky</span>
-                <span class="cslider-tick" data-dim="esim" data-val="3">Manageable</span>
-                <span class="cslider-tick" data-dim="esim" data-val="4">Effortless</span>
-              </div>
-            </div>
-          </div>
-          <div class="panel-score-bar" id="pScoreBar">
-            <div class="sb-score">
-              <span class="sb-score-lbl">current</span>
-              <span class="sb-score-num" id="pScoreFrom"></span>
-              <span class="sb-score-tier" id="pScoreFromTier"></span>
-            </div>
-            <div class="sb-mid">
-              <span class="sb-arrow">→</span>
-              <span class="psb-diff" id="pScoreDiff"></span>
-            </div>
-            <div class="sb-score">
-              <span class="sb-score-lbl">preview</span>
-              <span class="sb-score-num" id="pScoreTo"></span>
-              <span class="sb-score-tier" id="pScoreToTier"></span>
-            </div>
-            <div class="sb-apply">
-              <button class="btn-apply-score" id="btnApplyScore">Apply</button>
-            </div>
-          </div>
-          <div class="formula-hint" id="pFormulaHint"></div>
-        </div>
-
-        <div class="panel-acc-panel hidden" id="pTabProgress">
-          <div class="panel-section-label" id="pBricksLabel">// progress — drop a brick each time you touch this</div>
-          <div id="pBrickList"></div>
-          <div id="pBrickCta"></div>
-          <div class="brick-health-hint hidden" id="pBrickHealth"></div>
-          <div id="pPlanned"></div>
-        </div>
-
-      </div>
-
-    </div>
-
-    <div class="panel-footer">
-
-      <!-- idle: start session + mark done -->
-      <div class="pf-state" id="pfIdle">
-        <div class="panel-actions">
-          <button class="btn-pstart" id="btnPanelStart">Start session</button>
-          <button class="btn-pdone"  id="btnPanelDone">Mark done</button>
-        </div>
-      </div>
-
-      <!-- picking: 3 durations replace the row, tap one = start -->
-      <div class="pf-state pf-state--hidden" id="pfPicking">
-        <div class="panel-actions">
-          <div class="pf-durations" id="pfPresets">
-            <button class="pf-dur" data-mins="15">15 min</button>
-            <button class="pf-dur" data-mins="25">25 min</button>
-            <button class="pf-dur" data-mins="50">50 min</button>
-          </div>
-          <button class="btn-pdone pf-dur-cancel" id="btnStartCancel">✕</button>
-        </div>
-      </div>
-
-      <!-- running: ring · countdown · pause · stop (only shown when THIS task is timed) -->
-      <div class="pf-state pf-state--hidden pf-running" id="pfRunning">
-        <div class="pf-timer-row">
-          <div class="pf-ring-wrap">
-            <svg class="pf-ring-svg" viewBox="0 0 40 40" width="40" height="40">
-              <circle cx="20" cy="20" r="16" class="pf-ring-bg"/>
-              <circle cx="20" cy="20" r="16" class="pf-ring-fg" id="pfRingFg"
-                stroke-dasharray="100.5" stroke-dashoffset="100.5"/>
-            </svg>
-          </div>
-          <div class="pf-timer-info">
-            <div class="pf-timer-countdown" id="pfCountdown">25:00</div>
-          </div>
-          <button class="pf-btn-pause" id="pfBtnPause" title="Pause">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
-              <rect x="1" y="1" width="3.5" height="10" rx="1"/>
-              <rect x="7.5" y="1" width="3.5" height="10" rx="1"/>
-            </svg>
-          </button>
-          <button class="pf-btn-stop" id="pfBtnStop">Stop</button>
-        </div>
-      </div>
-
-      <!-- Create / triage mode footer -->
-      <div class="pf-state pf-state--hidden" id="pfCreate">
-        <div class="panel-actions">
-          <button class="btn-pstart" id="btnPanelCreate">Add</button>
-          <button class="btn-pdone pf-triage-skip hidden" id="btnPanelTriageSkip" data-action="triage-panel-skip">Skip</button>
-          <button class="btn-pdone pf-triage-del hidden" id="btnPanelTriageDel" data-action="triage-panel-delete">Delete</button>
-          <button class="btn-pdone pf-triage-del hidden" id="btnPanelCreateDel" data-action="create-panel-delete">Delete</button>
-        </div>
-      </div>
-
-    </div>
-
-  </div>
-</div>
-
 
 <!-- Scripts load in dependency order: logic first, storage second, app last.
      logic.js has no dependencies.
@@ -548,7 +363,7 @@
       <div class="timer-modal-sub" id="timerModalSub"></div>
       <textarea class="timer-modal-ta" id="timerModalTa" rows="3"></textarea>
       <div class="timer-modal-actions">
-        <button class="timer-modal-continue hidden" id="timerModalContinue">Resume block</button>
+        <button class="timer-modal-continue hidden" id="timerModalContinue"></button>
         <button class="timer-modal-skip" id="timerModalSkip"></button>
         <button class="timer-modal-cta"  id="timerModalCta"></button>
       </div>

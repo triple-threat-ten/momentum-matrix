@@ -38,7 +38,7 @@ function uid() {
 }
 
 // One-time: give every task and inbox item a uuid, and remap every stored
-// reference to a task id (today only the running-timer state; panel, Drift box
+// reference to a task id (today only the running-timer state; task page, A fresh look
 // and search state are in memory and start empty on load).
 // Bricks and planned steps keep their own ids — they live inside their task.
 function migrateIdsOnce(rawTasks, rawInbox) {
@@ -148,7 +148,8 @@ function clearSave() {
   // Reset clears this device only — never the account (sync detaches first).
   if (typeof Sync !== 'undefined') Sync.detach();
   localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(INBOX_KEY);
-  tasks = []; inbox = []; activeId = null;
+  closePages();
+  tasks = []; inbox = [];
   rebuildTaskMap();
   render(); renderInbox();
   if (typeof Sync !== 'undefined') Sync.cleared();   // empty again → welcome screen
@@ -173,10 +174,10 @@ function importData(event) {
       const importedTasks = Array.isArray(payload) ? payload : (payload.tasks || []);
       const importedInbox = Array.isArray(payload) ? []      : (payload.inbox  || []);
       if (!importedTasks.length && !importedInbox.length) { alert('Nothing to import — file appears empty or unrecognised.'); return; }
-      const msg = `Import ${importedTasks.length} task(s) and ${importedInbox.length} inbox item(s)? This will replace your current tasks.${typeof Sync !== 'undefined' && Sync.linked() ? IMPORT_SYNC_NOTE : ''}`;
+      const msg = IMPORT_CONFIRM(importedTasks.length, importedInbox.length) + (typeof Sync !== 'undefined' && Sync.linked() ? IMPORT_SYNC_NOTE : '');
       mmConfirm(msg, () => {
         tasks = importedTasks.map(migrateTask);
-        inbox = importedInbox; activeId = null;
+        inbox = importedInbox; closePages();
         inbox.forEach(item => { if (!isUuid(item.id)) item.id = uid(); });
         rebuildTaskMap();
         save(); render(); renderInbox();

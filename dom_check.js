@@ -67,19 +67,12 @@ while ((qm = qsRe.exec(appJs)) !== null) queriedIds.add(qm[1]);
 const allReferencedIds = new Set([...gCalls, ...getByIdCalls, ...queriedIds]);
 
 // ─── Known dynamic IDs (built at runtime, not static in HTML) ────────────────
-// These are IDs constructed via string concatenation (e.g. 'pTab' + cap(key))
-// They exist in HTML but can't be statically verified — skip them.
+// Skipped by check 1.
 
-const DYNAMIC_PREFIXES = ['pTab', 'pCtx'];
+const DYNAMIC_PREFIXES = [];
 const KNOWN_FALSE_POSITIVES = new Set([
-  // IDs that are injected dynamically into innerHTML, not static in HTML
-  'brickCtaCard', 'brickLinkCta', 'brickInp', 'btnBrickSave', 'btnBrickCancel',
-  'btnApplyScore', 'pBrickDetailDel', 'pBrickDetailText', 'pBrickDetailTs',
-  // IDs inside dynamically rendered modal content
-  // "Next step" input injected by renderPlanned() (v25.6)
-  // Edit field of the Blueprint review, built by renderReview() (v27 step 1e)
-  'rvInput',
-  'stepLinkCta', 'stepInputRow', 'stepInp', 'btnStepSave', 'btnStepCancel',
+  // Edit fields built while they are used: a step's text, a task's name (v27 step 2)
+  'stepInput', 'taskNameInput',
 ]);
 
 // ─── Run checks ──────────────────────────────────────────────────────────────
@@ -155,6 +148,10 @@ const REMOVED_IDS = [
   // v27 step 1 — old main screen, old header
   'hdrDate', 'hdrActive', 'btnDriftBox', 'driftBoxCount', 'driftBoxTotal', 'btnInbox', 'inboxCount', 'viewTitle', 'ctxStatus',
   'menuSlotTop', 'menuSlotAll',
+  // v27 step 2 — old task panel, sliders, score ring, triage bar, capture popover
+  'overlay', 'panel', 'panelHandle', 'panelTriageBar', 'panelMenuWrap', 'btnPanelClose', 'btnPanelStart', 'btnPanelDone', 'btnPanelCreate',
+  'pNameInput', 'pNote', 'pTier', 'pNudge', 'pOrbNum', 'pBrickList', 'pBrickCta', 'pPlanned', 'pScoreBar', 'pFormulaHint', 'pSegWrap',
+  'eImp', 'eUrg', 'eSim', 'btnApplyScore', 'pfIdle', 'pfPicking', 'pfRunning', 'pfCreate', 'pfCountdown', 'captureWrap', 'rvInput',
   'modeCards', 'modeBar', 'fireBanner', 'nextCards', 'listSection', 'ctxFoot', 'btnSheetSearch',
 ];
 const zombies = REMOVED_IDS.filter(id => {
@@ -177,9 +174,7 @@ if (zombies.length) {
 console.log('\n── Check 4: Unreferenced IDs in HTML (advisory) ────────');
 const IGNORE_UNREFERENCED = new Set([
   // IDs used only by CSS, aria, or label[for]
-  'importInput', 'quickInput', 'captureWrap', 'ctxMain', 'btnImport',
-  // IDs referenced from inline event handlers in HTML
-  'pNameInput', 'pNote',
+  'importInput', 'ctxMain', 'btnImport',
 ]);
 const unreferenced = [...htmlIds].filter(id =>
   !allReferencedIds.has(id) &&
@@ -193,6 +188,21 @@ if (unreferenced.length) {
 } else {
   console.log(`  ✓ No unreferenced IDs`);
 }
+
+// CHECK 5: only the agreed words reach the screen (v27 spec §2.6)
+console.log('\n── Check 5: Words ──────────────────────────────────────');
+const copy = readFile(path.join(ROOT, 'copy.js'));
+const shown = [];
+copy.split('\n').forEach((line, n) => {
+  const code = line.replace(/(^|\s)\/\/.*$/, '');
+  for (const m of code.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) shown.push([n + 1, (m[1] ?? m[2] ?? m[3]).replace(/\$\{[^}]*\}/g, ' ')]);
+});
+const visible = html.replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]*>/g, ' ');
+shown.push(['index.html', visible]);
+const BANNED = /\b(bricks?|ideas?|inbox|triage|drift\w*|matter score|halo|podium|momentum|axis|dimension|completed?|rank)\b|how big|biggest|^done\b|mark (as )?done|🧱/i;
+const bad = shown.filter(([, text]) => BANNED.test(text));
+if (bad.length) { fail += bad.length; bad.forEach(([where, text]) => { console.log(`      ✗ ${where}: ${text.trim().slice(0, 90)}`); errors.push(`  WORD not agreed : ${where}`); }); }
+else { pass += shown.length; console.log(`  ✓ ${shown.length} texts use the agreed words`); }
 
 // ─── Summary ─────────────────────────────────────────────────────────────────
 

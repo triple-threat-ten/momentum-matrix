@@ -27,7 +27,7 @@ function isHeavy(t) { return t.s === 1; }
 // not at the score: a heavy task can never score more than 63.
 function isCantWait(t) { return !t.done && t.i === 4 && t.u === 4; }
 
-// Rated Someday: an idea. Lives in Everything else, never in the ranked list (v27 §8).
+// Rated Someday. Lives in Everything else, never in the ranked list (v27 §8).
 function isDrifted(t) { return !t.done && t.u === 1; }
 
 // How far past its horizon an urgency rating is: (now − urgencySetAt) / horizon.
@@ -80,6 +80,21 @@ function withRanks(ranked, mode, now = Date.now()) {
   return out;
 }
 
+// Rank among active tasks, by score (spec §2.3): "#4 of 23". Someday and finished tasks don't count.
+// Tied tasks share a number, as on Home. `t` can be a task from the list or one that isn't saved yet.
+function rankOf(t, tasks) {
+  const others = tasks.filter(x => x.id !== t.id && !x.done && !isDrifted(x));
+  return { n: others.filter(x => x.sc > t.sc).length + 1, total: others.length + 1 };
+}
+
+// Where a new task lands: its place in the Balanced list, and the `size` rows around it.
+function landing(t, tasks, size) {
+  const ranked = withRanks(sortByMode([...tasks.filter(x => x.id !== t.id && !x.done && !isDrifted(x)), t], 'balanced'), 'balanced');
+  const index  = ranked.findIndex(x => x.t === t);
+  const from   = Math.max(0, Math.min(index - Math.floor((size - 1) / 2), ranked.length - size));
+  return { index, n: ranked[index].n, total: ranked.length, rows: ranked.slice(from, from + size).map(x => ({ t: x.t, n: x.n, me: x.t === t })) };
+}
+
 // Finishing a task that has a Blueprint (bricks laid or steps planned) goes through a review first (F-019).
 function hasBlueprint(t) { return (t.bricks || []).length + (t.planned || []).length > 0; }
 
@@ -108,7 +123,7 @@ function nextUrgencyLog(t, next, via, now = Date.now()) {
   return [...log, { ts: now, from: t.u, to: next.u, i: next.i, s: next.s, bricks, via }];
 }
 
-// The Someday idea that comes back for a fresh look (v27 spec §7): the one left alone the
+// The Someday task that comes back for a fresh look (v27 spec §7): the one left alone the
 // longest, after at least 28 days of rest; in a tie, the higher score. null when none has rested enough.
 const IDEA_REST_DAYS = 28;   // twice the Later horizon
 function freshIdea(tasks, now = Date.now()) {
@@ -118,7 +133,7 @@ function freshIdea(tasks, now = Date.now()) {
     .sort((a, b) => since(a) - since(b) || b.sc - a.sc)[0] || null;
 }
 
-// "A fresh look" order: tasks past their horizon (most overdue first), then one Someday idea
+// "A fresh look" order: tasks past their horizon (most overdue first), then one Someday task
 // at most. `exclude` = ids already reviewed this session; `ideaSeen` = this session's idea was answered.
 function driftQueue(tasks, now = Date.now(), exclude, ideaSeen = false) {
   const skip = new Set(exclude || []);
@@ -166,7 +181,7 @@ function urgencyAgeLabel(t, now = Date.now()) {
 }
 
 // How long ago the urgency was rated, in natural language — shown only on demand
-// (task panel, Drift box): "today", "yesterday", "3 days ago", "last week", "3 weeks ago", "over a month ago".
+// (task page, A fresh look): "today", "yesterday", "3 days ago", "last week", "3 weeks ago", "over a month ago".
 function ratedAgoPhrase(t, now = Date.now()) {
   if (!t) return null;
   const since = t.urgencySetAt ?? t.createdAt; if (since == null) return null;

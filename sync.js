@@ -14,7 +14,7 @@
 // Device moods (timer, theme, focus mode, Drift session list) never pass through here.
 //
 // Depends on: supabase-js (CDN, pinned in index.html), storage.js, app.js globals
-// (tasks, inbox, byId, rebuildTaskMap, render, renderMain, closePanel, activeId,
+// (tasks, inbox, byId, rebuildTaskMap, render, renderMain, closeTask, closePages, activeId,
 //  timerTaskId, timerSave, timerStopSilent, mmConfirm, exportData, clearSave,
 //  renderInbox, triageAfterMerge, openCapture, closeAll, openMenu), copy.js strings.
 
@@ -327,14 +327,10 @@ const Sync = (() => {
 
   function refreshViews() {
     if (timerTaskId && !byId(timerTaskId)) timerStopSilent();
-    if (activeId && !byId(activeId)) closePanel();
+    if (activeId && !byId(activeId)) closeTask();
     renderInbox();
     triageAfterMerge();   // the item being triaged may have been handled on another device
-    // Don't redraw the open panel while the user is typing in it
-    const typing = document.activeElement && document.activeElement.closest &&
-                   document.activeElement.closest('#overlay') &&
-                   /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-    if (typing) { renderTidy(); renderMain(); } else render();
+    render();             // each screen leaves alone the field being typed in
   }
 
   async function sync() { if (pendingCount()) await push(); else await pull(); }
@@ -436,7 +432,7 @@ const Sync = (() => {
     w.classList.toggle('is-busy', busy);
     g('home').inert = show;
     if (!show) return;
-    closePanel(); closeAll();
+    closePages(); closeAll();
     g('welcomeBusy').classList.toggle('hidden', !busy);
     const n = tasks.length, m = inbox.length;
     g('btnWelcomeLocal').textContent  = n || m ? WELCOME_CONTINUE : WELCOME_LOCAL;
@@ -558,7 +554,7 @@ const Sync = (() => {
   // Replace what's on this device with the account's copy.
   function useAccount(cloud) {
     linkTo(user);
-    closePanel();
+    closePages();
     tasks = []; inbox = []; rebuildTaskMap();
     applyRows(cloud);
     afterMerge();
@@ -570,7 +566,7 @@ const Sync = (() => {
   // id and is added next to the account's: nothing is overwritten or lost.
   function addToAccount(cloud, own) {
     linkTo(user);
-    closePanel();
+    closePages();
     tasks = own.task; inbox = own.inbox;
     const rows = new Map([...cloud.task, ...cloud.inbox].map(r => [r.id, r]));
     for (const x of [...tasks, ...inbox]) {

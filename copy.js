@@ -1,25 +1,21 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
 // v27 — To Be Frank. Strings follow claude/podium-v27-spec.md.
 const APP_NAME    = 'To Be Frank';
-const APP_VERSION = 'v27 preview · step 1f';
+const APP_VERSION = 'v27 preview · step 2';
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
 const URG_WORDS  = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SIM_WORDS  = ['', 'Heavy', 'Tricky', 'Manageable', 'Effortless'];
-const AXIS_NAME  = { i:'Importance', u:'Urgency', s:'Simplicity' };
-const AXIS_SHORT = { i:'I', u:'U', s:'S' };   // axis order everywhere: Importance · Urgency · Simplicity
-
-// ─── TIERS (only Fire and the nudge line are visible in v26) ─────────────────
+// ─── TIERS (only the finished-task window still uses them, until v27 step 4) ─
 const TIER_UI = {
-  fire:     { label:'🔥 Fire',          color:'var(--fire)',     nudge:'This is stealing your focus every hour you wait.' },
-  activate: { label:'⚡️ Activate', color:'var(--activate)', nudge:'One hour here unlocks everything else.' },
-  queue:    { label:'🌱 Queue',          color:'#3a5c05',         nudge:'Block time this week before it becomes urgent.' },
-  latent:   { label:'● Latent',          color:'#0e9a8e',         nudge:'Keep it visible. Its moment will come.' },
-  someday:  { label:'— Someday',         color:'var(--someday)',  nudge:'Not now. Revisit in a month.' },
+  fire:     { color:'var(--fire)' },
+  activate: { color:'var(--activate)' },
+  queue:    { color:'#3a5c05' },
+  latent:   { color:'#0e9a8e' },
+  someday:  { color:'var(--someday)' },
 };
 function tierUI(key) { return TIER_UI[key] || TIER_UI.someday; }
-const TIER_HEX = { fire:'#E63946', activate:'#F59E0B', queue:'#A3E635', latent:'#2DD4BF', someday:'#8B90A0' };
 
 // ═══ MAIN SCREEN ═════════════════════════════════════════════════════════════
 
@@ -27,7 +23,7 @@ const TIER_HEX = { fire:'#E63946', activate:'#F59E0B', queue:'#A3E635', latent:'
 const TIDY_LABEL    = 'Tidy up';
 const TIDY_ARIA     = (n) => n ? `Tidy up, ${n} thing${n === 1 ? '' : 's'} waiting` : 'Tidy up, nothing waiting';
 const TIDY_NEW      = (n) => `New, ${n}`;            // captured, not rated yet
-const TIDY_LOOK     = (n) => `A fresh look, ${n}`;   // ratings past their horizon, plus one idea at most
+const TIDY_LOOK     = (n) => `A fresh look, ${n}`;   // ratings past their horizon, plus one Someday task at most
 const NEW_TASK      = 'New task';
 
 // ─── Modes ───────────────────────────────────────────────────────────────────
@@ -36,7 +32,7 @@ const MODE_UI = {
   balanced: { order:'' },
   quick:    { name:'Quick wins', order:'Easiest first.' },
   zone:     { name:'Stay ahead', order:'Most pressing first.' },
-  focus:    { name:'Focus time', order:'Biggest first.' },
+  focus:    { name:'Focus time', order:'Most important first.' },
 };
 const MOVED_TODAY  = 'Moved forward today.';
 const HEAVY_LINE   = (n) => `${n} of your top 5 are heavy.`;
@@ -47,7 +43,7 @@ const URG_SAID     = ['', 'it’s for someday', 'it can wait its turn', 'it’s 
 const LEAD_SAID    = (imp, sim, u) => `You said it’s ${imp} and ${sim}, and ${URG_SAID[u]}.`;
 // In a mode: the exact label of the axis that sorts the list, then what that level means (F-014).
 const LEAD_MEANS   = (labelHtml, meaning) => `You said ${labelHtml}. ${meaning}`;
-// One sentence per level (spec §4.2). Also for the rating screen (v27 step 2).
+// One sentence per level (spec §4.2), on number 1 and while rating.
 const LEVEL_MEANS  = {
   i: ['', 'Skip it and nobody notices.', 'Good to have, cheap to skip.', 'Skipping it would set you back.', 'Skipping it would do real damage.'],
   u: ['', 'No rush at all. It can rest.', 'It can wait its turn.', 'Not right away, but coming up.', 'It can’t wait.'],
@@ -63,11 +59,12 @@ const TIE_LINE     = ({ lead, above, more, rows }) =>
   'Same score. Your pick.';
 const NEXT_STEP    = (text) => `Next: ${text}`;
 const HERO_CTA     = 'I’m on it';
-const HERO_DONE    = 'Done';
+const HERO_DONE    = 'Task finished';
 const PICKER_LABEL  = 'How long?';
 const PICKER_CANCEL = 'Not now';
-const MARK_DONE    = 'Mark as done';
-const BRICKS_ARIA  = (n) => `${n} brick${n === 1 ? '' : 's'} on this task so far`;
+const MARK_DONE    = 'Task finished';
+const BRICKS_ARIA  = (n) => `${n} step${n === 1 ? '' : 's'} ticked so far`;
+const BLUEPRINT    = 'Blueprint';
 const TICKED       = (name) => `Off your mind: ${name.length > 40 ? name.slice(0, 38) + '…' : name}`;
 const LOGO_ARIA    = 'To Be Frank, back to Balanced';
 const MENU_ARIA    = 'Menu: sync, export, import, reset';
@@ -75,21 +72,25 @@ const MENU_ARIA    = 'Menu: sync, export, import, reset';
 // ─── Finishing a task that has a Blueprint (F-019) ───────────────────────────
 const _few         = (n) => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] || String(n);
 const REVIEW_BACK  = 'Not yet';
+const _Few         = (n) => { const w = _few(n); return w[0].toUpperCase() + w.slice(1); };
 const REVIEW_LINE  = (planned) => planned
-  ? `You planned ${_few(planned)} more step${planned === 1 ? '' : 's'}. Is it all done?`
-  : 'Here’s what you built. Is it all done?';
-const REVIEW_YES   = 'Yes, it’s done';
-const REVIEW_LAY   = 'Done too', REVIEW_DROP = 'Not needed', REVIEW_EDIT = 'Edit', REVIEW_SAVE = 'Save', REVIEW_CANCEL = 'Cancel';
-const REVIEW_UNLAY = 'Back to planned', REVIEW_REMOVE = 'Remove';
-const REVIEW_ADD   = 'Add something you did', REVIEW_ADD_PH = 'What else did you do?', REVIEW_ADD_BTN = 'Add';
-const REVIEW_REMOVED = 'Brick removed', REVIEW_DROPPED = 'Step removed';
-const BRICK_BLANK  = 'A brick';
+  ? `${_Few(planned)} step${planned === 1 ? ' isn’t' : 's aren’t'} ticked. Is the task finished anyway?`
+  : 'Every step is ticked. Is the task finished?';
+const REVIEW_YES   = 'Yes, it’s finished';
+const REVIEW_ADD   = 'Add something you did', REVIEW_ADD_PH = 'What else did you do?';
+
+// ─── Steps (task page and review) ────────────────────────────────────────────
+const STEP_EDIT = 'Edit', STEP_SAVE = 'Save', STEP_CANCEL = 'Cancel', STEP_ADD = 'Add', STEP_DROP = 'Not needed', STEP_REMOVE = 'Remove';
+const STEP_BLANK   = 'A step';          // a ticked step with no text
+const STEP_NEXT    = 'Next';
+const STEP_TICK    = (text) => `Tick: ${text}`, STEP_UNTICK = (text) => `Untick: ${text}`;
+const STEP_REMOVED = 'Step removed', STEP_UNTICKED = 'Back in your plan';
 
 // ─── Finished ────────────────────────────────────────────────────────────────
 const FINISH_TITLE = 'That’s off your mind.';
 const FINISH_FACTS = (days, bricks) =>
   (days < 1 ? 'On and off your list the same day. ' : `It was on your list for ${days === 1 ? 'one day' : `${days} days`}. `) +
-  (bricks ? `You built it in ${_few(bricks)} brick${bricks === 1 ? '' : 's'}.` : 'Done in one go.');
+  (bricks ? `You got there in ${_few(bricks)} step${bricks === 1 ? '' : 's'}.` : 'Finished in one go.');
 const FINISH_BACK  = 'Back to your list';
 
 // Grey badge = a question that cites the user's own rating. No duration.
@@ -109,20 +110,22 @@ const EMPTY_TEXT  = 'Your list is clear.';
 // ─── Everything else ─────────────────────────────────────────────────────────
 const ALL_TITLE    = 'Everything else';
 const ALL_LINK     = (tasks, ideas) =>
-  tasks ? `Everything else, ${tasks} task${tasks === 1 ? '' : 's'}` : ideas ? `Everything else, ${ideas} idea${ideas === 1 ? '' : 's'}` : 'Everything else';
+  tasks ? `Everything else, ${tasks} task${tasks === 1 ? '' : 's'}` : ideas ? `Everything else, ${ideas} for someday` : 'Everything else';
 const ALL_BACK     = 'Back to your list';
 const ALL_TASKS    = 'Further down';
 const ALL_NO_TASKS = 'Nothing further down. What you see on the first screen is all there is.';
 const ALL_IDEAS    = (n) => n ? `Someday, ${n}` : 'Someday';
-const ALL_NO_IDEAS = 'No ideas set aside.';
-const ALL_DONE     = (n) => `Done, ${n}`;
+const ALL_NO_IDEAS = 'Nothing set aside for someday.';
+const ALL_DONE     = (n) => `Finished, ${n}`;
 const SEARCH_OPEN  = 'Search';
-const SEARCH_HINT  = 'Search your tasks and ideas';
+const SEARCH_HINT  = 'Search your tasks';
+const SEARCH_DONE  = 'Finished';
+const SEARCH_IN    = { note:'Note', step:'Step' };
 const SEARCH_NONE  = (q) => `Nothing matches “${q}”.`;
 
 // ═══ A FRESH LOOK (old Drift box) ═══════════════════════════════════════════════════════════════
 const DB_QUESTION    = 'How urgent is it now?';
-const DB_DONE        = '✓ Done';
+const DB_DONE        = 'Already finished';
 const DB_LET_GO      = 'Let it go';
 const DB_COMING_UP   = 'Coming up';
 const DB_SEE_ALL     = (n) => `See all ${n}`;
@@ -131,99 +134,97 @@ const DB_PROGRESS    = (pos, total) => `${pos} of ${total}`;
 const DB_END_TITLE   = 'Your list is yours again.';
 const DB_END_SUB     = 'Every rating is up to date.';
 const DB_CLOSE       = 'Close';
-const REASON_DRIFTED = 'An idea you set aside';
+const REASON_DRIFTED = 'You set this aside for someday';
 const UNDO_LET_GO    = (name) => `Let go of "${name.length > 40 ? name.slice(0, 38) + '…' : name}"`;
 
-// ═══ TASK PANEL ══════════════════════════════════════════════════════════════
+// ═══ QUICK CAPTURE ═══════════════════════════════════════════════════════════
+const CAP_LABEL    = 'What’s on your mind?';
+const CAP_PH       = 'Type it, let it go';
+const CAP_SAVE     = 'Save for later';
+const CAP_RATE     = 'Rate now';
+const CAP_CLOSE    = 'Close';
+const CAP_SAVED    = 'Saved to New';
 
-// ─── Mobile panel (v26.1, ≤768px) ────────────────────────────────────────────
-const PANEL_TAB_RATING  = 'Rating';
-const PANEL_TAB_BRICKS  = (n) => n ? `Bricks (${n})` : 'Bricks';
-// Nudge toward Bricks, under the ratings. Slipping wins when both apply — never two messages.
-const NUDGE_BRICKS_SLIP = 'Moved on this lately? Log what you did →';
-const NUDGE_BRICKS_HARD = 'Hard to start? Break off a first brick →';
-// Undo toast after a tap-to-save rating
-const RATING_SAVED      = (axis, word) => `${axis} → “${word}”`;
-const RATING_CONFIRMED  = (word) => `Still “${word}” — noted`;
+// ═══ RATING A NEW TASK (spec §4.2, §4.3) ═════════════════════════════════════
+const RATE_Q       = { i:'How important?', u:'How pressing?', s:'How easy?' };
+const RATE_WORDS   = { i:IMP_WORDS, u:URG_WORDS, s:SIM_WORDS };
+const RATE_TO_GO   = ['', 'One answer to go', 'Two answers to go', 'Three answers to go'];
+const RATE_ADD     = 'Add task';
+const RATE_SOMEDAY = 'Keep it for someday';
+const RATE_PICK    = 'Pick one', RATE_NEXT = 'Next';      // first rating ever: one question per screen
+const RATE_POS     = (pos, total) => `${pos} of ${total}`;
+const RATE_SKIP    = 'Skip for now';
+const RATE_BACK    = 'Back';
+const SCORE_LABEL  = 'Score';
+const RANK_N       = (n) => `#${n}`;
+const RANK_OF      = (total) => `of ${total}`;
+const LET_GO       = 'Let it go';
+// Where it lands
+const LAND_TITLE   = (n, total) => `#${n} of ${total}.`;
+const LAND_LINE    = (index) =>
+  index === 0 ? 'You made the call. This one goes first.' :
+  index < 5   ? 'You made the call. It’s on your first screen.' :
+  'You made the call. It waits its turn, out of sight.';
+const LAND_OK      = 'Good, that’s my call';
 
-// ─── Score hints ─────────────────────────────────────────────────────────────
-const FORMULA_HINTS = {
-  s_up:   "Simplicity ↑ — easier to start means higher priority. The formula amplifies important tasks you can actually begin.",
-  s_down: "Simplicity ↓ — harder to start lowers priority. The formula can't fully reward a task you can't act on yet.",
-  i_up:   "Importance ↑ — this is the heaviest dimension. Importance × Urgency is the foundation of the score.",
-  i_down: "Importance ↓ — lower importance reduces both the base score and Simplicity's leverage on it.",
-  u_up:   "Urgency ↑ — time pressure compounds importance. High urgency on a critical task approaches maximum score.",
-  u_down: "Urgency ↓ — less time-sensitive means less pressure to act now. The task stays visible, not urgent.",
-};
-
-// ─── Bricks ──────────────────────────────────────────────────────────────────
-// Hard = Simplicity ≤ 2 (headline + subtitle). Indexed by brick count.
-const BRICK_NUDGES_HARD = [
-  { h:'Ready to start?',  s:"Drop a brick — one sentence on what you're doing now." },
-  { h:'Good momentum.',   s:'Touched it again? Drop another brick.' },
-  { h:"You're building.", s:'Each brick is proof you moved on this.' },
-];
-// Easy = Simplicity ≥ 3 (one-liner). Indexed by brick count.
-const BRICK_NUDGES_EASY = [
-  'Done a pass on this? Log it.',
-  'Made progress? Note it.',
-  'Touched it again? Add a brick.',
-];
-const BRICK_PLACEHOLDER       = 'What did you just do? (optional)';
-const BRICK_PLACEHOLDER_ERROR = 'Write something first — even one word.';
-const BRICK_BTN_SAVE          = 'Drop it';
-const BRICK_BTN_CANCEL        = '✕';
-const BRICK_BTN_DROP          = '+ Brick';
-// Shown when a task has 5+ bricks with no resolution.
-const BRICK_HEALTH_MSG = (count) =>
-  `Touched ${count} times with no resolution — might be worth breaking this down or redefining what done looks like.`;
-
-// ─── Triage ──────────────────────────────────────────────────────────────────
-const TRIAGE_CAPTURED = (ago) => 'Captured ' + ago;
+// ═══ TASK PAGE (spec §5) ═════════════════════════════════════════════════════
+const TASK_BACK    = 'Back';
+const TASK_RENAME  = 'Rename';
+const TASK_NAME    = 'Task name';
+const TASK_SOMEDAY = 'Someday';
+const TASK_RATING  = 'Your rating', TASK_CHANGE = 'Change', TASK_MY_CALL = 'That’s my call';
+const TASK_NOTE    = 'Note', TASK_NOTE_PH = 'Anything worth remembering';
+const PLAN_HINT    = 'Tap a step to start it. Tick it if it’s behind you.';
+const PLAN_FIRST   = 'Plan a first step', PLAN_MORE = 'Plan another step';
+const PLAN_COUNT   = (planned, ticked) => [planned ? `${planned} to go` : '', ticked ? `${ticked} ticked` : ''].filter(Boolean).join(', ');
+const DAY_TODAY    = 'Today', DAY_YESTERDAY = 'Yesterday';
+const SESSION_BACK = 'Back to the clock';
 
 // ─── Timer ("I'm on it" → session) ───────────────────────────────────────────
-const TIMER_BRICK_TITLE = 'Block done. What did you do?';
+const TIMER_BRICK_TITLE = 'Time’s up. What did you just do?';
 const TIMER_BRICK_SUB   = 'One sentence is enough.';
-const TIMER_BRICK_PH    = 'e.g. Finished the export mapping, need to test next…';
+const TIMER_BRICK_PH    = 'e.g. Finished the export, need to test it next…';
 const TIMER_PARK_TITLE  = 'Where did you leave off?';
-const TIMER_PARK_SUB    = 'A quick note so you can pick this up without friction.';
-const TIMER_PARK_PH     = 'e.g. Got through the schema, next step is the mapping…';
-const TIMER_BRICK_BTN   = 'Drop a brick';
-const TIMER_PARK_BTN    = 'Park it';
+const TIMER_PARK_SUB    = 'A quick note, so it’s easy to pick up again.';
+const TIMER_PARK_PH     = 'e.g. Got through the first half, the summary is next…';
+const TIMER_BRICK_BTN   = 'Add it';
+const TIMER_PARK_BTN    = 'Save it';
 const TIMER_SKIP_BTN    = 'Skip';
+const TIMER_RESUME_BTN  = 'Keep going';
 
 // ═══ COMPLETION ══════════════════════════════════════════════════════════════
 
-// Done window — picked by number of completed tasks
+// Finished tasks window — picked by number of finished tasks (goes in v27 step 4)
 const CONGRATS = [
   { emoji:'🏆', h:'Look at that.',         s:'Real work, done. Every item here was a small act of will.' },
   { emoji:'🎯', h:'Solid progress.',       s:"These weren't going to do themselves. You made them happen." },
-  { emoji:'✨', h:'Done is beautiful.',    s:'Each completed task is a brick in something larger.' },
-  { emoji:'🌿', h:'You moved the needle.', s:"The list got shorter. That's all momentum ever is." },
+  { emoji:'✨', h:'Finished is beautiful.', s:'Each one made the next one lighter.' },
+  { emoji:'🌿', h:'You moved the needle.', s:"The list got shorter. That's all progress ever is." },
   { emoji:'🎉', h:'Not bad at all.',       s:'This list is proof you showed up and did the thing.' },
 ];
 const DONE_REOPEN_BTN = 'Reopen';
 
-// Trophy — one completed task
+// One finished task (goes in v27 step 4)
 const TROPHY_MSGS = [
   { emoji:'🏆', h:'Nailed it.' },
-  { emoji:'✅', h:'Done and dusted.' },
+  { emoji:'✅', h:'Off the list.' },
   { emoji:'🎯', h:'Delivered.' },
   { emoji:'🌿', h:'One less thing.' },
   { emoji:'⚡', h:'You made it happen.' },
   { emoji:'🎉', h:"That one's off the list." },
 ];
-const TROPHY_KPI_TIME   = 'Time to done';
-const TROPHY_KPI_BRICKS = 'Bricks laid';
-const TROPHY_KPI_SCORE  = 'Matter score';
-const TROPHY_NO_BRICKS  = 'No bricks — completed in one go.';
-const TROPHY_SUB_DONE   = (duration, sc) => `Completed in ${duration} · score ${sc}`;
-const TROPHY_SUB_NODONE = (sc, tierLabel) => `Score ${sc} · ${tierLabel}`;
+const TROPHY_KPI_TIME   = 'Time on the list';
+const TROPHY_KPI_BRICKS = 'Steps ticked';
+const TROPHY_KPI_SCORE  = 'Score';
+const TROPHY_NO_BRICKS  = 'Finished in one go.';
+const TROPHY_SUB_DONE   = (duration, sc) => `Finished in ${duration} · score ${sc}`;
+const TROPHY_SUB_NODONE = (sc) => `Score ${sc}`;
+const TROPHY_EVENTS   = { created:'Added', rated:'Rated', done:'Finished' };
+const CONGRATS_COUNT  = (n) => `${n} task${n === 1 ? '' : 's'} finished.`;
 
 // ═══ CONFIRMATIONS & DATA ════════════════════════════════════════════════════
-const CONFIRM_DELETE_TASK  = 'Delete this task? This cannot be undone.';
 const CONFIRM_SWITCH_TIMER = (from, to) => `Stop "${from}" and start "${to}"?`;
-const RESET_CONFIRM        = 'Wipe all tasks and inbox? This cannot be undone.';
+const RESET_CONFIRM        = 'Erase every task on this device, new ones included? This can’t be undone.';
 
 // ═══ SYNC (v26.2 — spec claude/halo-inbox-sync-v1-spec.md §3) ═══════════════
 // First-pass strings; the full copy pass happens in build session ④.
@@ -273,7 +274,7 @@ const WELCOME_CONTINUE   = 'Continue without an account';
 const WELCOME_CONTINUE_HINT = (what, n) => `You have ${what} on this device. ${n === 1 ? 'It stays' : 'They stay'} here only, and some browsers erase ${n === 1 ? 'it' : 'them'} if you don’t come back for a while.`;
 // First sign-in on a device that already has its own tasks. Buttons: [label, explanation]
 const _syncCount = ({ tasks, inbox }) => {
-  const t = `${tasks} task${tasks === 1 ? '' : 's'}`, i = `${inbox} inbox item${inbox === 1 ? '' : 's'}`;
+  const t = `${tasks} task${tasks === 1 ? '' : 's'}`, i = `${inbox} new task${inbox === 1 ? '' : 's'}`;
   return !inbox ? t : !tasks ? i : `${t} and ${i}`;
 };
 const SYNC_MERGE_TITLE   = 'Which tasks should this device keep?';
@@ -289,6 +290,7 @@ const SYNC_DELETED        = 'Your cloud data is deleted. Your tasks are still on
 const SYNC_ACCOUNT_GONE   = 'Your cloud data was deleted from another device. Your tasks are still here, but this device no longer syncs.';
 const SYNC_DELETE_FAILED  = '⚠ Could not delete your cloud data. Nothing was changed. Try again in a moment.';
 const SYNC_DELETE_OFFLINE = '⚠ Sync needs to be up to date first. Check your connection, then try again.';
+const IMPORT_CONFIRM      = (t, n) => `Import ${_syncCount({ tasks: t, inbox: n })}? ${t + n === 1 ? 'It replaces' : 'They replace'} your current tasks.`;
 const IMPORT_SYNC_NOTE    = ' You’re signed in, so they’ll be replaced on all your devices.';
 const TRIAGE_HANDLED_ELSEWHERE = 'That one was already handled on another device.';
 const SYNC_SIGNOUT_CONFIRM = (waiting) =>

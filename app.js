@@ -4,9 +4,7 @@
 // ─── STATE ───────────────────────────────────────────────────────────────────
 
 let tasks = [], inbox = [];
-let activeId = null, addingBrick = false, expandedBrickId = null;
-let panelMode = 'view'; // 'view' | 'create' | 'triage'
-let panelTriageQueue = [], panelTriageIdx = 0;
+let activeId = null;           // task open on its page
 // Home state — the mode is never persisted (spec §4.3)
 let currentMode    = 'balanced';
 let heroPickerId   = null;   // task whose inline duration picker is open in the #1 card
@@ -23,16 +21,6 @@ let timerPauseLeft     = null;  // ms remaining when paused
 let timerTick          = null;  // setInterval handle
 let timerSelectedMins  = 25;    // last-used preset (persists across opens)
 let searchActive = false, searchSelectedIdx = -1, searchResults = [];
-
-const SLIDERS_EDIT = { impId:'eImp', urgId:'eUrg', simId:'eSim', impWord:'eImpWord', urgWord:'eUrgWord', simWord:'eSimWord', impDim:'eimp', urgDim:'eurg', simDim:'esim' };
-
-// Score orb rendering geometry
-const ORB_RING_R = 44;
-const ORB_CIRC   = 2 * Math.PI * ORB_RING_R;
-const ORB_MIN_R  = 8;
-const ORB_MAX_R  = 38;
-
-// IMP_WORDS, URG_WORDS, SIM_WORDS, TIER_UI, TIER_HEX, tierUI → copy.js
 
 // ─── DOM HELPERS ─────────────────────────────────────────────────────────────
 
@@ -79,192 +67,6 @@ function onEscapeCapture(overlayId, closeFn) {
     closeFn();
   }, true);
 }
-// ─── SCORE ORB ───────────────────────────────────────────────────────────────
-
-function renderOrb(ids, sc, tierKey) {
-  const frac = sc / 100, col = TIER_HEX[tierKey] || '#6366F1';
-  const c = g(ids.circle); if (!c) return;
-  c.setAttribute('r',       (ORB_MIN_R + (ORB_MAX_R - ORB_MIN_R) * frac).toFixed(1));
-  c.setAttribute('fill',    col);
-  c.setAttribute('opacity', (0.12 + 0.18 * frac).toFixed(2));
-  const r = g(ids.ring);
-  r.setAttribute('stroke-dashoffset', (ORB_CIRC * (1 - frac)).toFixed(1));
-  r.setAttribute('stroke', col);
-  const n = g(ids.num);
-  n.setAttribute('font-size', 20 + Math.round(14 * frac));
-  n.setAttribute('fill', sc > 0 ? col : '#8B90A0');
-  n.textContent = sc > 0 ? sc : '—';
-}
-
-function updatePanelOrb(sc, k)  { renderOrb({ circle:'pOrbCircle',     ring:'pOrbRing',     num:'pOrbNum'     }, sc, k); }
-
-// ─── SLIDERS ─────────────────────────────────────────────────────────────────
-
-function paintTrack(id, v, color) {
-  const el = g(id); if (!el) return;
-  const pct = ((v-1)/3)*100;
-  el.style.background = `linear-gradient(to right,${color} 0%,${color} ${pct}%,var(--border2) ${pct}%,var(--border2) 100%)`;
-  el.style.setProperty('--thumb-color', color);
-}
-
-function highlightTicks(dim, v, color) {
-  document.querySelectorAll(`.cslider-tick[data-dim="${dim}"]`).forEach(t => {
-    const on = +t.dataset.val === v;
-    t.classList.toggle('active', on); t.style.color = on ? color : '';
-  });
-}
-
-function paintSliders(cfg, i, u, s) {
-  if (cfg === SLIDERS_EDIT) paintSegments(i, u, s);
-  [[cfg.impId,i,'var(--fire)',    cfg.impWord,IMP_WORDS,cfg.impDim],
-   [cfg.urgId,u,'var(--activate)',cfg.urgWord,URG_WORDS,cfg.urgDim],
-   [cfg.simId,s,'var(--latent)',  cfg.simWord,SIM_WORDS,cfg.simDim],
-  ].forEach(([id,val,color,wordId,words,dim]) => {
-    const el = g(id); if (el) el.value = val;
-    paintTrack(id, val, color);
-    const w = g(wordId); if (w) w.textContent = words[val];
-    highlightTicks(dim, val, color);
-  });
-}
-
-// ─── TEXTAREAS ───────────────────────────────────────────────────────────────
-
-function autoResize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
-
-// ─── CREATE / TRIAGE VIA PANEL ───────────────────────────────────────────────
-
-function _panelCreateDefaults() {
-  const sc = calcScore(2, 2, 3), tier = getTier(sc);
-  updatePanelOrb(sc, tier.key);
-  g('pTier').textContent = tierUI(tier.key).label; g('pTier').style.color = tierUI(tier.key).color;
-  g('pNudge').textContent = tierUI(tier.key).nudge;
-  g('eImp').value = 2; g('eUrg').value = 2; g('eSim').value = 3;
-  g('eImpWord').textContent = IMP_WORDS[2]; g('eUrgWord').textContent = URG_WORDS[2]; g('eSimWord').textContent = SIM_WORDS[3];
-  paintTrack('eImp', 2, 'var(--fire)'); paintTrack('eUrg', 2, 'var(--activate)'); paintTrack('eSim', 3, 'var(--latent)');
-  highlightTicks('eimp', 2, 'var(--fire)'); highlightTicks('eurg', 2, 'var(--activate)'); highlightTicks('esim', 3, 'var(--latent)');
-  g('pScoreBar').classList.remove('visible');
-  g('pFormulaHint').classList.remove('visible');
-  g('pCtxProgress').classList.add('hidden');   // no bricks before the task exists
-  g('panelMenuWrap').classList.add('hidden');
-}
-
-function _panelCreateResetTabs() {
-  if (activePanelTab) {
-    const prev = g('pTab' + cap(activePanelTab)); if (prev) prev.classList.add('hidden');
-    const btn  = g('pCtx' + cap(activePanelTab)); if (btn)  btn.setAttribute('aria-pressed','false');
-    activePanelTab = null;
-  }
-}
-
-function openPanelCreate(name) {
-  panelMode = 'create'; activeId = null; addingBrick = false;
-  _panelCreateResetTabs();
-  _panelCreateDefaults();
-  const noteEl = g('pNote'); noteEl.value = ''; noteEl.style.height = 'auto';
-  const nameEl = g('pNameInput'); nameEl.value = name || ''; setTimeout(() => autoResize(nameEl), 0);
-  g('panelTriageBar').classList.add('hidden');
-  g('btnPanelTriageSkip').classList.remove('hidden');
-  g('btnPanelTriageDel').classList.add('hidden');
-  g('btnPanelCreateDel').classList.remove('hidden');
-  pfShow('create');
-  openModal('overlay');
-  openPanelTab('score');
-  setTimeout(() => { const el = g('pNameInput'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 60);
-}
-
-function openTriage() {
-  if (!inbox.length) return;
-  panelTriageQueue = [...inbox]; panelTriageIdx = 0;
-  _openPanelTriageCard();
-}
-
-function openTriageFor(id) {
-  const item = inbox.find(t => t.id === id); if (!item) return;
-  panelTriageQueue = [item, ...inbox.filter(t => t.id !== id)]; panelTriageIdx = 0;
-  _openPanelTriageCard();
-}
-
-function _openPanelTriageCard() {
-  const item = panelTriageQueue[panelTriageIdx]; if (!item) { closePanel(); renderInbox(); return; }
-  panelMode = 'triage'; activeId = null; addingBrick = false;
-  _panelCreateResetTabs();
-  _panelCreateDefaults();
-  const nameEl = g('pNameInput'); nameEl.value = item.name; setTimeout(() => autoResize(nameEl), 0);
-  const noteEl = g('pNote'); noteEl.value = item.note || ''; setTimeout(() => autoResize(noteEl), 0);
-  g('panelTriageBar').classList.remove('hidden');
-  g('panelTriageProgress').textContent = panelTriageQueue.length > 1 ? `${panelTriageIdx + 1} of ${panelTriageQueue.length}` : '';
-  g('panelTriageAge').textContent = TRIAGE_CAPTURED(fmtAgo(item.capturedAt));
-  g('btnPanelTriageSkip').classList.remove('hidden');
-  g('btnPanelTriageDel').classList.remove('hidden');
-  g('btnPanelCreateDel').classList.add('hidden');
-  pfShow('create');
-  openModal('overlay');
-  openPanelTab('score');
-  setTimeout(() => { const el = g('pNameInput'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 60);
-}
-
-// v26.2: after a sync, drop queue entries another device already triaged or deleted.
-// If the open card is one of them, move on, so it can't be added a second time.
-function triageAfterMerge() {
-  if (panelMode !== 'triage') return;
-  const current = panelTriageQueue[panelTriageIdx];
-  panelTriageQueue = panelTriageQueue.map(q => inbox.find(t => t.id === q.id)).filter(Boolean);
-  const idx = current ? panelTriageQueue.findIndex(q => q.id === current.id) : -1;
-  if (idx >= 0) {
-    panelTriageIdx = idx;
-    g('panelTriageProgress').textContent = panelTriageQueue.length > 1 ? `${idx + 1} of ${panelTriageQueue.length}` : '';
-    return;
-  }
-  showStorageToast(TRIAGE_HANDLED_ELSEWHERE);
-  if (panelTriageQueue.length) { panelTriageIdx = Math.min(panelTriageIdx, panelTriageQueue.length - 1); _openPanelTriageCard(); }
-  else closePanel();
-}
-
-function addTaskFromPanel() {
-  const name = (g('pNameInput').value || '').trim(); if (!name) { g('pNameInput').focus(); return; }
-  const i = +g('eImp').value, u = +g('eUrg').value, s = +g('eSim').value;
-  const note = g('pNote').value || '';
-  if (panelMode === 'triage') {
-    const item = panelTriageQueue[panelTriageIdx]; if (!item) return;
-    commitTask(() => {
-      tasks.push(makeTask(uid(), name, i, u, s, note, item.capturedAt));   // own id: the inbox row is tombstoned in the cloud (v26.2)
-      inbox = inbox.filter(t => t.id !== item.id);
-    });
-    panelTriageQueue.splice(panelTriageIdx, 1);
-    render(); renderInbox();
-    if (panelTriageQueue.length) { panelTriageIdx = Math.min(panelTriageIdx, panelTriageQueue.length - 1); _openPanelTriageCard(); }
-    else closePanel();
-  } else {
-    const now = Date.now();
-    commitTask(() => tasks.push(makeTask(uid(), name, i, u, s, note, now)));
-    g('quickInput').value = '';
-    closePanel(); render();
-  }
-}
-
-function panelTriageSkip() {
-  if (panelMode === 'create') {
-    const name = (g('pNameInput').value || '').trim();
-    if (name) { inbox.push({ id: uid(), name, note: g('pNote').value || '', capturedAt: Date.now() }); save(); }
-    closePanel(); renderInbox(); return;
-  }
-  if (panelTriageQueue.length <= 1) { closePanel(); renderInbox(); return; }
-  panelTriageIdx = (panelTriageIdx + 1) % panelTriageQueue.length;
-  _openPanelTriageCard();
-}
-
-function panelCreateDelete() {
-  closePanel();
-}
-
-function panelTriageDelete() {
-  const item = panelTriageQueue[panelTriageIdx]; if (!item) return;
-  inbox = inbox.filter(t => t.id !== item.id); save(); renderInbox();
-  panelTriageQueue.splice(panelTriageIdx, 1);
-  if (panelTriageQueue.length) { panelTriageIdx = Math.min(panelTriageIdx, panelTriageQueue.length - 1); _openPanelTriageCard(); }
-  else closePanel();
-}
-
 // ─── TASK CRUD ───────────────────────────────────────────────────────────────
 
 // New tasks start their urgency clock now — also when triaged from an older inbox item (§5.4)
@@ -272,13 +74,6 @@ function makeTask(id, name, i, u, s, note, createdAt) {
   const sc = calcScore(i, u, s), now = Date.now();
   return { id, name, i, u, s, sc, tier:getTier(sc), done:false, bricks:[], planned:[], createdAt, urgencySetAt:now,
            urgencyLog:[{ ts:now, from:null, to:u, i, s, bricks:0, via:'new' }], doneAt:null, views:[], edits:[], note };
-}
-
-function deleteTask(id) {
-  if (timerTaskId === id) timerStopSilent();
-  commitTask(() => { tasks = tasks.filter(t => t.id !== id); });
-  if (activeId === id) closePanel();
-  render();
 }
 
 function markDone(id) {
@@ -334,145 +129,544 @@ function renderMoving() {
   });
 }
 
-function applyNewScore(id, i, u, s) {
-  const t = byId(id); if (!t) return;
+function renderInbox() { renderTidy(); }   // called by sync.js and storage.js
+
+// ─── FULL-SCREEN PAGES ───────────────────────────────────────────────────────
+// Only the page on top can be used: everything behind it is out of reach of the keyboard and screen readers.
+
+const LAYERS = ['home', 'allScreen', 'taskScreen', 'driftBoxOverlay', 'captureRow', 'rateScreen', 'landScreen', 'reviewScreen', 'finishScreen'];
+const isOpen = id => !g(id).classList.contains('hidden');
+function syncLayers() {
+  const top = LAYERS.reduce((best, id, k) => k && id !== 'driftBoxOverlay' && isOpen(id) ? k : best, 0);
+  LAYERS.forEach((id, k) => { g(id).inert = k < top; });
+  if (isOpen('welcome')) g('home').inert = true;
+  document.body.classList.toggle('has-page', isOpen('taskScreen'));
+}
+function showPage(id) { g(id).classList.remove('hidden'); g(id).scrollTop = 0; syncLayers(); }
+function hidePage(id) { g(id).classList.add('hidden'); syncLayers(); }
+// Sign-out, import, reset: back to the list
+function closePages() { closeCapture(); closeLand(); closeRate(); closeReview(); closeTask(); }
+
+// Largest size at which `text` fits a box, so long names shrink instead of breaking the screen.
+// `probe` is a hidden copy without animation: measuring the real one would catch it halfway.
+function fitSize(probe, { width, height, max, min }) {
+  probe.style.width = width + 'px'; probe.style.overflowWrap = 'normal';
+  const fits = px => { probe.style.fontSize = px + 'px'; return probe.scrollWidth <= width + 1 && probe.offsetHeight <= height; };
+  if (fits(max)) return max;
+  let lo = min, hi = max;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
+  return lo;
+}
+
+// ─── THE THREE QUESTIONS ─────────────────────────────────────────────────────
+// Same control on the rating screen and on the task page: real radio buttons (Tab and arrow keys work),
+// tapped or slid across. Nothing chosen = the four levels wait in white boxes.
+
+const AXES = ['i', 'u', 's'];
+function buildAxes(boxId, onPick) {
+  const box = g(boxId);
+  box.innerHTML = AXES.map(k => `<div class="ax ax-${k}" data-axis="${k}" role="radiogroup" aria-labelledby="${boxId}-${k}">
+    <div class="ax-head"><span class="ax-q" id="${boxId}-${k}">${RATE_Q[k]}</span><span class="ax-line" aria-live="polite"></span></div>
+    <div class="ax-track">${[1, 2, 3, 4].map(v =>
+      `<label class="ax-stop"><input type="radio" name="${boxId}-${k}" value="${v}"><span>${RATE_WORDS[k][v]}</span></label>`).join('')}</div>
+  </div>`).join('');
+  // A click also comes from the arrow keys, and from pressing the current level again ("still true")
+  box.addEventListener('click', e => { if (e.target.matches('input')) onPick(e.target.closest('.ax').dataset.axis, +e.target.value); });
+  let from = 0, at = 0;
+  const level = e => {
+    const track = e.target.closest?.('.ax-track'); if (!track) return 0;
+    const r = track.getBoundingClientRect();
+    return Math.max(1, Math.min(4, Math.ceil((e.clientX - r.left) / r.width * 4)));
+  };
+  box.addEventListener('pointerdown', e => { from = at = level(e); });
+  box.addEventListener('pointermove', e => {
+    if (!e.buttons || !from) return;
+    const v = level(e); if (!v || v === at) return;   // still on the same level
+    at = v;
+    e.target.closest('.ax-track').querySelector(`input[value="${v}"]`).click();
+  });
+  box.addEventListener('pointerup', () => { from = 0; }); box.addEventListener('pointercancel', () => { from = 0; });
+}
+function paintAxes(boxId, values) {
+  g(boxId).querySelectorAll('.ax').forEach(ax => {
+    const k = ax.dataset.axis, v = values[k] || 0;
+    ax.classList.toggle('is-open', !v);
+    ax.querySelectorAll('input').forEach(inp => { inp.checked = +inp.value === v; });
+    const line = ax.querySelector('.ax-line'), text = v ? LEVEL_MEANS[k][v] : '';
+    if (line.textContent !== text) line.textContent = text;
+  });
+}
+function paintScore(prefix, sc) {
+  g(prefix + 'Bar').style.width = (sc ?? 0) + '%';
+  g(prefix + 'Score').textContent = sc ?? '';
+}
+
+// ─── RATING A NEW TASK (spec §4.2) ───────────────────────────────────────────
+
+let rate = null;   // { name, note, itemId, capturedAt, queue, total, i, u, s, step }   0 = not answered; step: first rating ever, one question per screen
+const RATED_KEY = 'mm_rated_once';   // per device
+const ratedBefore = () => !!localStorage.getItem(RATED_KEY) || tasks.length > 0;
+const rateLeft    = () => AXES.filter(k => !rate[k]).length;
+const rateDraft   = () => ({ id: 'new', i: rate.i, u: rate.u, s: rate.s, sc: calcScore(rate.i, rate.u, rate.s), name: rate.name });
+
+function openRate(item, queue = [], total = 1) {
+  rate = { name: item.name, note: item.note || '', itemId: item.itemId || null, capturedAt: item.capturedAt || null,
+           queue, total, i: 0, u: 0, s: 0, step: ratedBefore() ? null : 0 };
+  g('rateName').textContent = g('rateGhost').textContent = rate.name;
+  g('rateMore').classList.toggle('hidden', !rate.itemId);
+  g('btnRateSkip').classList.toggle('hidden', total < 2);
+  g('rateScreen').classList.add('is-still');   // no animation while the screen opens
+  showPage('rateScreen');
+  renderRate();
+  focusAxis();
+  requestAnimationFrame(() => requestAnimationFrame(() => g('rateScreen').classList.remove('is-still')));
+}
+function closeRate() {
+  if (!rate) return;
+  rate = null;
+  hidePage('rateScreen');
+}
+// Keyboard: start on the first question without an answer
+function focusAxis() {
+  if (!DESK_MQ.matches) return g('btnRateBack').focus({ preventScroll: true });
+  const k = rate.step !== null ? AXES[rate.step] : AXES.find(a => !rate[a]) || 's';
+  g('rateAxes').querySelector(`.ax-${k} input${rate[k] ? ':checked' : ''}`).focus({ preventScroll: true });
+}
+
+function ratePick(axis, v) {
+  if (!rate) return;
+  rate[axis] = v;
+  renderRate();
+}
+
+function renderRate() {
+  if (!rate) return;
+  const steps = rate.step !== null, left = rateLeft(), last = !steps || rate.step === 2;
+  g('rateScreen').classList.toggle('is-steps', steps);
+  AXES.forEach((k, n) => g('rateAxes').querySelector('.ax-' + k).classList.toggle('is-now', !steps || n === rate.step));
+  paintAxes('rateAxes', rate);
+  paintScore('rate', left ? null : rateDraft().sc);
+  g('ratePos').textContent = steps ? RATE_POS(rate.step + 1, 3) : rate.total > 1 ? RATE_POS(rate.total - rate.queue.length, rate.total) : '';
+  const go = g('btnRateGo'), ready = steps && !last ? !!rate[AXES[rate.step]] : !left;
+  go.classList.toggle('is-waiting', !ready);
+  go.setAttribute('aria-disabled', !ready);
+  if (!ready)                go.textContent = steps ? RATE_PICK : RATE_TO_GO[left];
+  else if (!last)            go.textContent = RATE_NEXT;
+  else if (rate.u === 1)     go.textContent = RATE_SOMEDAY;
+  else {
+    const { n, total } = rankOf(rateDraft(), tasks);
+    go.innerHTML = `<span>${RATE_ADD}</span> <span class="rate-rank"><b>${RANK_N(n)}</b> ${RANK_OF(total)}</span>`;
+  }
+  go.classList.toggle('has-rank', ready && last && rate.u > 1);
+  placeName();
+}
+
+// The name reacts: importance = size, ease = weight, urgency = place and fade (spec §4.2).
+// Phone: Now at the bottom. Desktop: Now at the top. Not answered = mid-size, plain, in the middle, and no scale.
+function placeName() {
+  const hero = g('rateHero'), name = g('rateName'), desk = DESK_MQ.matches, H = hero.clientHeight, W = hero.clientWidth;
+  if (!rate || !H) return;
+  const { i, u, s } = rate, weight = [600, 900, 720, 500, 300][s];
+  const edge = desk ? 66 : 47;                                     // from the line to the name
+  const ghost = g('rateGhost');
+  ghost.style.fontWeight = weight;
+  const room = Math.max(66, H - 266);                              // phone: from Now to Someday
+  const full = fitSize(ghost, desk ? { width: Math.min(800, W - 210), height: 150, max: 88, min: 24 }
+                                   : { width: W - 124, height: Math.max(56, H - edge - room - 56), max: 84, min: 16 });
+  ghost.style.fontSize = full + 'px';
+  const span = desk ? H - edge - Math.max(84, ghost.offsetHeight) - 34 : room;
+  const off  = desk ? [span / 2, span, span * .58, span * .26, 0]
+                    : [span / 2, span, Math.max(44, span * .544), Math.max(22, span * .215), 0];
+  const min  = desk ? 24 : 16;
+  const size = Math.round(Math.max(full * [.68, .43, .59, .8, 1][i], min + (full - min) * [.5, 0, .33, .67, 1][i]));
+  Object.assign(name.style, {
+    fontSize: size + 'px', fontWeight: weight, width: ghost.style.width, opacity: (desk ? [1, .3, .6, .82, 1] : [1, .46, .64, .84, 1])[u],
+    transform: `translateY(${desk ? off[u] : -off[u]}px)`,
+  });
+  hero.classList.toggle('has-scale', !!u);
+  g('rateLevels').innerHTML = [4, 3, 2, 1].map(v =>
+    `<span class="${v === u ? 'is-on' : ''}" style="${desk ? 'top' : 'bottom'}:${edge - (desk ? 0 : 3) + off[v]}px">${URG_WORDS[v]}<i></i></span>`).join('');
+}
+
+function rateGo() {
+  if (!rate) return;
+  if (rate.step !== null && rate.step < 2) {
+    if (!rate[AXES[rate.step]]) return nudgeAxis(AXES[rate.step]);
+    rate.step++; renderRate(); focusAxis(); return;
+  }
+  if (rateLeft()) return nudgeAxis(AXES.find(k => !rate[k]));
+  if (rate.total > 1) { const next = rate.queue; commitRated(); return nextRated(next, rate.total); }
+  if (rate.u === 1) { const id = commitRated(); closeRate(); return openAll(id); }
+  openLand();
+}
+// Pressed too early: point at the first question without an answer
+function nudgeAxis(k) {
+  const ax = g('rateAxes').querySelector('.ax-' + k);
+  ax.scrollIntoView({ block: 'nearest' });
+  ax.classList.remove('is-nudged'); void ax.offsetWidth; ax.classList.add('is-nudged');
+  ax.querySelector('input').focus({ preventScroll: true });
+}
+
+function commitRated() {
+  const now = Date.now(), id = uid();   // own id: the New item is marked deleted in the cloud (v26.2)
+  commitTask(() => {
+    tasks.push(makeTask(id, rate.name, rate.i, rate.u, rate.s, rate.note, rate.capturedAt || now));
+    if (rate.itemId) inbox = inbox.filter(x => x.id !== rate.itemId);
+  });
+  localStorage.setItem(RATED_KEY, '1');
+  if (!rate.itemId) quickInput.value = '';
+  render();
+  return id;
+}
+
+function rateBack() {
+  if (!rate) return;
+  if (rate.step) { rate.step--; renderRate(); focusAxis(); return; }
+  const fresh = !rate.itemId;
+  closeRate();
+  if (fresh) openCapture();     // back to the typed words
+  else g('btnTidy').focus({ preventScroll: true });
+}
+
+// ── From Tidy up: one new task after the other ("1 of 3") ──
+
+const asItem = x => ({ name: x.name, note: x.note, itemId: x.id, capturedAt: x.capturedAt });
+function openTriage() {
+  if (!inbox.length) return;
+  openRate(asItem(inbox[0]), inbox.slice(1).map(x => x.id), inbox.length);
+}
+function nextRated(queue, total) {
+  const left = queue.filter(id => inbox.some(x => x.id === id));
+  if (!left.length) { closeRate(); g('btnTidy').focus({ preventScroll: true }); return; }
+  openRate(asItem(inbox.find(x => x.id === left[0])), left.slice(1), total);
+}
+function rateSkip() { if (rate) nextRated(rate.queue, rate.total); }
+function rateLetGo() {
+  if (!rate?.itemId) return;
+  const at = inbox.findIndex(x => x.id === rate.itemId), item = inbox[at]; if (!item) return;
+  inbox = inbox.filter(x => x.id !== item.id); save(); renderTidy();
+  nextRated(rate.queue, rate.total);
+  showUndoToast(UNDO_LET_GO(item.name), () => { inbox.splice(Math.min(at, inbox.length), 0, item); save(); renderTidy(); });
+}
+// After a sync, another device may have already rated or removed the one on screen: move on, so it can't be added twice.
+function triageAfterMerge() {
+  if (!rate?.itemId || inbox.some(x => x.id === rate.itemId)) return;
+  showStorageToast(TRIAGE_HANDLED_ELSEWHERE);
+  closeLand();
+  nextRated(rate.queue, rate.total);
+}
+
+// ─── WHERE IT LANDS (spec §4.3) ──────────────────────────────────────────────
+
+let landing_ = false;
+function openLand() {
+  landing_ = true;
+  renderLand();
+  showPage('landScreen');
+  g('btnLandOk').focus({ preventScroll: true });
+}
+function renderLand() {
+  if (!landing_ || !rate) return;
+  const at = landing(rateDraft(), tasks, DESK_MQ.matches ? 6 : innerHeight < 620 ? 3 : 4);
+  g('landTitle').textContent = LAND_TITLE(at.n, at.total);
+  g('landLine').textContent  = LAND_LINE(at.index);
+  g('landRows').innerHTML = at.rows.map(r =>
+    `<div class="land-row${r.me ? ' is-me' : ''}"><span class="land-n">${RANK_N(r.n)}</span><span class="land-name">${esc(r.t.name)}</span></div>`).join('');
+}
+function closeLand() { if (!landing_) return; landing_ = false; hidePage('landScreen'); }
+function landBack()  { closeLand(); if (rate) focusAxis(); }
+function landOk() {
+  if (!landing_ || !rate) return;
+  commitRated(); closeLand(); closeRate();
+  g('btnAdd').focus({ preventScroll: true });
+}
+
+// ─── TASK PAGE (spec §5) ─────────────────────────────────────────────────────
+// Phone: one column. Desktop: the task on the left, what you're doing with it on the right.
+
+let taskOpener = null;   // gets the focus back on close
+let taskAsk    = false;  // the choice of time is showing in place of the buttons
+let tune       = null;   // rating open: { touched, base, last }
+
+function openTask(id, { rating = false } = {}) {
+  const t = byId(id); if (!t || t.done) return;
+  if (!t.views) t.views = []; t.views.push(Date.now());
+  if (activeId !== id) { activeId = id; taskAsk = false; tune = null; wall = { edit: null, open: null }; g('planInput').value = ''; }
+  if (!isOpen('taskScreen')) taskOpener = document.activeElement;
+  hideUndoToast();
+  if (rating) openTune();
+  showPage('taskScreen');
+  renderTask();
+  (rating ? g('taskAxes').querySelector('.ax-u input:checked') : g('btnTaskBack')).focus({ preventScroll: true });
+}
+const openRating = id => openTask(id, { rating: true });   // Still “Soon”? badge: straight to the rating
+
+function closeTask() {
+  if (!activeId) return;
+  commitNote();
+  if (document.activeElement?.closest?.('#taskScreen')) document.activeElement.blur();   // a name being typed is saved
+  activeId = null; taskAsk = false; tune = null; wall = { edit: null, open: null };
+  hidePage('taskScreen');
+  renderMain();
+  if (taskOpener && document.contains(taskOpener) && !taskOpener.closest('[inert]')) taskOpener.focus({ preventScroll: true });
+  taskOpener = null;
+}
+
+const typingIn = id => { const a = document.activeElement; return !!a && a.id === id; };
+
+function renderTask() {
+  if (!activeId) return;
+  const t = byId(activeId);
+  if (!t || t.done) return closeTask();      // finished or removed, here or on another device
+  const { n, total } = rankOf(t, tasks);
+  g('taskRank').textContent = isDrifted(t) ? TASK_SOMEDAY : `${RANK_N(n)} ${RANK_OF(total)}`;
+  if (!typingIn('taskNameInput')) {
+    const cut = t.name.lastIndexOf(' ') + 1;   // the pencil stays with the last word
+    g('taskName').innerHTML = `<button data-action="task-rename" aria-label="${TASK_RENAME}: ${esc(t.name)}">${esc(t.name.slice(0, cut))}<span class="${t.name.length - cut < 20 ? 'last' : ''}">${esc(t.name.slice(cut))}<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l1-4L14 3l3 3L7 16z"/></svg></span></button>`;
+  }
+  // Rating: three words, or the three questions in the same card
+  const open = !!tune;
+  g('taskRating').classList.toggle('is-open', open);
+  g('btnTaskRate').setAttribute('aria-expanded', open);
+  g('taskRateAct').textContent = open ? TASK_MY_CALL : TASK_CHANGE;
+  g('taskCells').innerHTML = open ? '' : AXES.map(k =>
+    `<span class="tr-cell"><i class="dot-${k}"></i><span>${RATE_Q[k]}</span><b>${RATE_WORDS[k][t[k]]}</b></span>`).join('');
+  g('taskAxes').classList.toggle('hidden', !open);
+  paintAxes('taskAxes', t);
+  const late = !!slipLevel(t);
+  g('taskAged').textContent = late ? RATED_AGO(URG_WORDS[t.u], ratedAgoPhrase(t)) : '';
+  g('taskAged').classList.toggle('hidden', !late);
+  paintScore('task', t.sc);
+  renderTaskGo(t);
+
+  if (!typingIn('taskNote')) { g('taskNote').value = t.note || ''; }
+  const planned = t.planned || [], bricks = t.bricks || [];
+  g('planCount').textContent = PLAN_COUNT(planned.length, bricks.length);
+  g('planHint').textContent = planned.length ? PLAN_HINT : '';
+  g('planHint').classList.toggle('hidden', !planned.length);
+  const label = planned.length || bricks.length ? PLAN_MORE : PLAN_FIRST;
+  g('planInput').placeholder = label; g('planInput').setAttribute('aria-label', label);
+  if (!typingIn('stepInput')) g('taskWall').innerHTML = wallRows(t, 'task');
+  fitTask();
+}
+
+function renderTaskGo(t) {
+  const running = timerTaskId === t.id;
+  g('taskGo').innerHTML = taskAsk
+    ? `${timesHtml('')}<button class="lead-cancel" data-action="task-ask-cancel">${PICKER_CANCEL}</button>`
+    : `<button class="task-main" data-action="${running ? 'task-clock' : 'task-start'}">${running ? SESSION_BACK : HERO_CTA}</button>
+       <button class="task-done" data-action="task-finish">${HERO_DONE}</button>`;
+  g('taskGo').classList.toggle('is-asking', taskAsk);
+}
+// Choice of time, until the full-screen clock of step 3. stepId: the planned step that was tapped
+const timesHtml = stepId => `<p class="ask">${PICKER_LABEL}</p><div class="times" role="group" aria-label="${PICKER_LABEL}">${
+  [15, 25, 50].map(m => `<button data-action="task-time" data-mins="${m}" data-id="${esc(stepId)}">${m} min</button>`).join('')}</div>`;
+
+function taskStart(mins, stepId) {
+  const id = activeId, t = byId(id); if (!t) return;
+  if (stepId) {      // the step you start becomes the next one
+    const p = t.planned.find(x => String(x.id) === stepId);
+    if (p && t.planned[0] !== p) commitTask(() => { t.planned = [p, ...t.planned.filter(x => x !== p)]; });
+  }
+  closeTask(); closeAll();
+  timerStart(id, mins);
+}
+
+// Long names shrink; on desktop, so that the whole block fits
+function fitTask() {
+  const name = g('taskName'); if (!activeId || !name.offsetParent) return;
+  const desk = DESK_MQ.matches, block = document.querySelector('.task-block');
+  const fits = px => {
+    name.style.fontSize = px + 'px';
+    return name.scrollWidth <= name.clientWidth + 1 && name.offsetHeight <= (desk ? 300 : 170) && (!desk || block.scrollHeight <= block.clientHeight + 1);
+  };
+  name.style.overflowWrap = 'normal';
+  let lo = desk ? 24 : 20, hi = desk ? 68 : 40;
+  if (fits(hi)) return;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
+  if (!fits(lo)) name.style.overflowWrap = 'anywhere';
+}
+
+// ── Name: Enter or leaving the field saves, Esc cancels, an empty name keeps the old one ──
+function startRename() {
+  const t = byId(activeId); if (!t) return;
+  g('taskName').innerHTML = `<textarea id="taskNameInput" rows="1" aria-label="${TASK_NAME}" spellcheck="false" enterkeyhint="done">${esc(t.name)}</textarea>`;
+  const el = g('taskNameInput');
+  const grow = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+  let over = false;
+  const end = keep => {
+    if (over) return; over = true;
+    const name = el.value.replace(/\s+/g, ' ').trim(), hadFocus = typingIn('taskNameInput');
+    if (keep && name && name !== t.name) { const x = byId(t.id); if (x) commitTask(() => { x.name = name; }); }
+    el.id = '';                      // the field is no longer the one being typed in
+    render();
+    if (hadFocus && activeId) g('taskName').querySelector('button')?.focus({ preventScroll: true });
+  };
+  el.addEventListener('input', grow);
+  el.addEventListener('blur', () => end(true));
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  { e.preventDefault(); end(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
+  });
+  el.focus(); el.setSelectionRange(el.value.length, el.value.length); grow();
+}
+
+function commitNote() {
+  const t = byId(activeId), el = g('taskNote');
+  if (t && el.value !== (t.note || '')) commitTask(() => { t.note = el.value; });
+}
+
+// ── Rating on the page: every choice is saved at once. The urgency clock restarts when Urgency is touched,
+//    even at the same level, or with "That's my call". Leaving with Esc or the arrow doesn't restart it. ──
+const tuneBase = t => ({ i: t.i, u: t.u, s: t.s, urgencySetAt: t.urgencySetAt, urgencyLog: t.urgencyLog, bricks: t.bricks });
+function openTune() { const t = byId(activeId); if (t) tune = { touched: false, edited: false, base: tuneBase(t), last: t.urgencyLog }; }
+function saveTune(axis, v) {
+  const t = byId(activeId); if (!t || !tune) return;
+  if (t.urgencyLog !== tune.last) tune.base = tuneBase(t);        // changed by another device meanwhile
   commitTask(() => {
     const now = Date.now();
-    t.urgencyLog = nextUrgencyLog(t, { i, u, s }, u === t.u ? 'score' : 'panel', now);   // before the ratings change
-    t.i = i; t.u = u; t.s = s; t.sc = calcScore(i, u, s); t.tier = getTier(t.sc);
-    t.urgencySetAt = now;
-    if (!t.edits) t.edits = []; t.edits.push(Date.now());
+    if (axis) t[axis] = v;
+    if (axis === 'u' || !axis) {
+      // One entry per opening, from the rating it had to the one it ends with: trying levels isn't changing your mind
+      t.urgencyLog = tune.last = nextUrgencyLog(tune.base, { i: t.i, u: t.u, s: t.s }, 'panel', now);
+      t.urgencySetAt = now; tune.touched = true;
+    }
+    t.sc = calcScore(t.i, t.u, t.s); t.tier = getTier(t.sc);
+    if (!tune.edited) { (t.edits ||= []).push(now); tune.edited = true; }
   });
   render();
 }
+function toggleTune() {
+  if (!tune) { openTune(); renderTask(); g('taskAxes').querySelector('input:checked')?.focus({ preventScroll: true }); return; }
+  if (!tune.touched) saveTune(null);
+  tune = null; render();
+}
 
-// ─── BRICKS ──────────────────────────────────────────────────────────────────
+// ── Let it go: no confirmation, a few seconds to undo ──
+function letGo(id, { after, restored } = {}) {
+  const idx = tasks.findIndex(t => t.id === id); if (idx < 0) return;
+  if (activeId === id) commitNote();
+  const snapshot = JSON.parse(JSON.stringify(tasks[idx]));
+  if (timerTaskId === id) timerStopSilent();
+  commitTask(() => { tasks.splice(idx, 1); });
+  if (activeId === id) closeTask();
+  if (after) after(); else render();
+  showUndoToast(UNDO_LET_GO(snapshot.name), () => {
+    const back = migrateTask(snapshot);
+    commitTask(() => { tasks.splice(Math.min(idx, tasks.length), 0, back); });
+    restored?.();
+    render();
+  });
+}
 
+// ─── BLUEPRINT: THE WALL OF STEPS ────────────────────────────────────────────
+// Used by the task page and by the review before finishing. Dashed = planned, solid = ticked. The next step sits
+// just above the last one ticked, the oldest is at the bottom. In the data, ticked steps are `bricks`, planned ones `planned`.
+
+let wall = { edit: null, open: null };   // edit: id being edited, or 'add' (review) · open: planned step showing its choices (task page)
+const newBrick = text => ({ id: Date.now() + Math.random(), text, ts: Date.now() });
+const stepBtn  = (action, id, label, cls = '') => `<button class="st-btn ${cls}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
+
+function stepDay(ts) {
+  const d = new Date(ts), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / DAY_MS);
+  if (days <= 0) return DAY_TODAY;
+  if (days === 1) return DAY_YESTERDAY;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+}
+
+function stepHtml(x, kind, where, next) {
+  const id = String(x.id), text = x.text || STEP_BLANK, plan = kind === 'plan';
+  if (wall.edit === id) {
+    return `<div class="st st-${kind} is-editing"><input id="stepInput" type="text" maxlength="200" value="${esc(x.text || '')}" aria-label="${STEP_EDIT}" enterkeyhint="done">
+      <span class="st-acts">${stepBtn('st-save', id, STEP_SAVE, 'is-main')}${plan ? stepBtn('st-drop', id, STEP_DROP) : stepBtn('st-remove', id, STEP_REMOVE)}${stepBtn('st-cancel', id, STEP_CANCEL)}</span></div>`;
+  }
+  const square = `<button class="st-tick" data-action="${plan ? 'st-tick' : 'st-untick'}" data-id="${esc(id)}" aria-label="${esc(plan ? STEP_TICK(text) : STEP_UNTICK(text))}"><span class="st-box">${TICK_SVG}</span></button>`;
+  const over = plan ? (next ? `<small>${STEP_NEXT}</small>` : '') : `<small>${stepDay(x.ts)}</small>`;
+  if (where === 'review') {
+    return `<div class="st st-${kind}"><span class="st-text">${over}${esc(text)}</span><span class="st-acts">${plan ? stepBtn('st-drop', id, STEP_DROP) : ''}${stepBtn('st-edit', id, STEP_EDIT)}</span>${square}</div>`;
+  }
+  const open = plan && wall.open === id;
+  return `<div class="st st-${kind}${open ? ' is-open' : ''}"><button class="st-text" data-action="${plan ? 'st-open' : 'st-edit'}" data-id="${esc(id)}"${plan ? ` aria-expanded="${open}"` : ''}>${over}${esc(text)}</button>${square}
+    ${open ? `<div class="st-more">${timesHtml(id)}<span class="st-acts">${stepBtn('st-edit', id, STEP_EDIT)}${stepBtn('st-drop', id, STEP_DROP)}</span></div>` : ''}</div>`;
+}
+
+function wallRows(t, where) {
+  const planned = t.planned || [], bricks = [...(t.bricks || [])].reverse();
+  const plan = planned.map((p, n) => stepHtml(p, 'plan', where, n === 0)).reverse().join('');
+  // On the task page, short ticked steps share a row, each as wide as its text
+  const pair = DESK_MQ.matches ? 46 : 30, len = b => (b.text || STEP_BLANK).length;
+  let laid = '';
+  for (let k = 0; k < bricks.length; k++) {
+    const a = bricks[k], b = bricks[k + 1], busy = x => wall.edit === String(x.id);
+    if (where === 'task' && b && !busy(a) && !busy(b) && len(a) + len(b) <= pair) {
+      const w = x => `minmax(0,${Math.max(12, Math.min(26, len(x)))}fr)`;
+      laid += `<div class="st-pair" style="grid-template-columns:${w(a)} ${w(b)}">${stepHtml(a, 'laid', where)}${stepHtml(b, 'laid', where)}</div>`; k++;
+    } else laid += stepHtml(a, 'laid', where);
+  }
+  return plan + laid;
+}
+
+// Every correction is saved at once
+function wallAct(action, id) {
+  const review = reviewId !== null, t = byId(review ? reviewId : activeId); if (!t) return;
+  const taskId = t.id, same = x => String(x.id) === String(id);
+  const input = g('stepInput'), typed = input ? input.value.trim() : '';
+  const keep = { bricks: [...t.bricks], planned: [...t.planned] };
+  const undoable = msg => showUndoToast(msg, () => {
+    const x = byId(taskId); if (!x) return;
+    commitTask(() => Object.assign(x, keep)); render();
+  });
+  const redraw = focusInput => {
+    if (typingIn('stepInput')) input.blur();
+    render();
+    const el = g('stepInput');
+    if (focusInput && el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    else if (action === 'st-open') document.querySelector('#taskWall .is-open')?.scrollIntoView({ block: 'nearest' });
+    else if (review && !document.activeElement?.closest('#reviewScreen')) g('btnReviewYes').focus({ preventScroll: true });
+  };
+  if (action === 'st-edit') { wall = { edit: String(id), open: null }; return redraw(true); }
+  if (action === 'st-add')  { wall = { edit: 'add', open: null };      return redraw(true); }
+  if (action === 'st-open') { wall = { edit: null, open: wall.open === String(id) ? null : String(id) }; return redraw(); }
+  if (action === 'st-save') {
+    if (wall.edit === 'add') { if (typed) commitTask(() => t.bricks.push(newBrick(typed))); }
+    else if (typed) commitTask(() => {   // an edited step keeps its date; empty text keeps the old one
+      const change = x => String(x.id) === wall.edit ? { ...x, text: typed } : x;
+      t.bricks = t.bricks.map(change); t.planned = t.planned.map(change);
+    });
+  }
+  if (action === 'st-tick') commitTask(() => {
+    const p = t.planned.find(same); if (!p) return;
+    t.planned = t.planned.filter(x => !same(x)); t.bricks.push(newBrick(p.text));
+  });
+  if (action === 'st-untick') {          // planned again, as the next step
+    commitTask(() => {
+      const b = t.bricks.find(same); if (!b) return;
+      t.bricks = t.bricks.filter(x => !same(x)); t.planned = [{ id: b.id, text: b.text || STEP_BLANK }, ...t.planned];
+    });
+    undoable(STEP_UNTICKED);
+  }
+  if (action === 'st-drop')   { commitTask(() => { t.planned = t.planned.filter(x => !same(x)); }); undoable(STEP_REMOVED); }
+  if (action === 'st-remove') { commitTask(() => { t.bricks  = t.bricks.filter(x => !same(x)); });  undoable(STEP_REMOVED); }
+  wall = { edit: null, open: null };
+  redraw();
+}
+
+function planStep() {
+  const t = byId(activeId), el = g('planInput'), text = el.value.trim(); if (!t) return;
+  if (!text) return el.focus();
+  commitTask(() => t.planned.push({ id: Date.now() + Math.random(), text }));
+  el.value = '';
+  render();
+  el.focus({ preventScroll: true });
+}
+
+// What the end of a session adds: a step already ticked (wrap-up screens: step 3)
 function addBrick(id, text) {
   const t = byId(id); if (!t || !text?.trim()) return;
-  commitTask(() => t.bricks.push({ id:Date.now() + Math.random(), text:text.trim(), ts:Date.now() }));
-  addingBrick = false;
-  renderMain();
-  openPanel(id);
+  commitTask(() => t.bricks.push(newBrick(text.trim())));
+  render();
+  openTask(id);
 }
-
-function deleteBrick(taskId, brickId) {
-  const t = byId(taskId); if (!t) return;
-  commitTask(() => { t.bricks = t.bricks.filter(b => String(b.id) !== String(brickId)); });
-  renderMain();
-  openPanel(taskId);
-}
-
-function addPlanned(taskId, text) {
-  text = text.trim(); if (!text) return;
-  const t = byId(taskId); if (!t) return;
-  commitTask(() => { t.planned.push({ id: Date.now() + Math.random(), text }); });
-  renderPanelContent(taskId);
-}
-
-function deletePlanned(taskId, plannedId) {
-  const t = byId(taskId); if (!t) return;
-  commitTask(() => { t.planned = t.planned.filter(p => String(p.id) !== String(plannedId)); });
-  renderPanelContent(taskId);
-}
-
-function promotePlanned(taskId, plannedId) {
-  const t = byId(taskId); if (!t) return;
-  const item = t.planned.find(p => String(p.id) === String(plannedId)); if (!item) return;
-  commitTask(() => {
-    t.bricks.push({ id: Date.now() + Math.random(), text: item.text, ts: Date.now() });
-    t.planned = t.planned.filter(p => String(p.id) !== String(plannedId));
-  });
-  renderMain();
-  renderPanelContent(taskId);
-}
-
-// ─── INBOX ───────────────────────────────────────────────────────────────────
-
-function quickCapture() {
-  const el = g('quickInput'), name = el.value.trim(); if (!name) return;
-  inbox.push({ id:uid(), name, capturedAt:Date.now() });
-  el.value = ''; save(); renderInbox();
-}
-
-function deleteInboxItem(id) { inbox = inbox.filter(t => t.id !== id); save(); renderInbox(); }
-
-function renderInbox() { renderTidy(); }
-
-// ─── PANEL ACCORDION ─────────────────────────────────────────────────────────
-
-const PANEL_TABS = ['score', 'progress'];
-let activePanelTab = null;
-const cap = k => k.charAt(0).toUpperCase() + k.slice(1);
-
-function openPanelTab(key) {
-  if (activePanelTab === key) {
-    g('pTab' + cap(key)).classList.add('hidden');
-    g('pCtx' + cap(key)).setAttribute('aria-pressed', 'false');
-    activePanelTab = null;
-    syncMobilePanel();
-    return;
-  }
-  if (activePanelTab) {
-    g('pTab' + cap(activePanelTab)).classList.add('hidden');
-    g('pCtx' + cap(activePanelTab)).setAttribute('aria-pressed', 'false');
-  }
-  activePanelTab = key;
-  g('pTab' + cap(key)).classList.remove('hidden');
-  g('pCtx' + cap(key)).setAttribute('aria-pressed', 'true');
-  syncMobilePanel();
-}
-
-function updatePanelCtxBar(t) {
-  if (!t) return;
-  const sv = g('pCtxScoreVal');    if (sv) sv.textContent = t.sc;
-  const bv = g('pCtxProgressVal'); if (bv) bv.textContent = (t.bricks || []).length;
-}
-
-// ─── PANEL ───────────────────────────────────────────────────────────────────
-
-function openPanel(id) {
-  const keepTab = id === activeId ? activePanelTab : null;   // reopening the same task (e.g. after a brick) keeps its tab
-  activeId = id; addingBrick = false; expandedBrickId = null;
-  panelMode = 'view';
-  g('pCtxProgress').classList.remove('hidden');
-  g('panelMenuWrap').classList.remove('hidden');
-  g('panelTriageBar').classList.add('hidden');
-  // Reset tab state so auto-select always opens fresh
-  if (activePanelTab) {
-    const prevTab = g('pTab' + cap(activePanelTab)); if (prevTab) prevTab.classList.add('hidden');
-    const prevBtn = g('pCtx' + cap(activePanelTab)); if (prevBtn) prevBtn.setAttribute('aria-pressed', 'false');
-    activePanelTab = null;
-  }
-  const t = byId(id); if (t) { if (!t.views) t.views = []; t.views.push(Date.now()); }
-  openModal('overlay'); renderPanelContent(id);
-  timerSyncFooter(id);  // show running state only if THIS task is timed
-  // Auto-open the most informative tab
-  // Mobile opens on Rating — the Bricks nudge line leads the way (v26.1)
-  const defaultTab = keepTab || (MOBILE_MQ.matches ? 'score' : (t && t.bricks && t.bricks.length > 0 ? 'progress' : 'score'));
-  openPanelTab(defaultTab);
-}
-
-// Desktop badge "Still “Soon”?": straight to the rating
-function openRating(id) { openPanel(id); if (activePanelTab !== 'score') openPanelTab('score'); }
-
-function closePanel() {
-  activeId = null; addingBrick = false;
-  panelMode = 'view';
-  g('pCtxProgress').classList.remove('hidden');
-  g('panelMenuWrap').classList.remove('hidden');
-  g('panelTriageBar').classList.add('hidden');
-  activePanelTab = null;
-  PANEL_TABS.forEach(k => {
-    const p = g('pTab' + cap(k)); if (p) p.classList.add('hidden');
-    const b = g('pCtx' + cap(k)); if (b) b.setAttribute('aria-pressed', 'false');
-  });
-  pfShow('idle');
-  panelMenuClose();
-  closeModal('overlay');
-}
-function maybeClose(e) { if (e.target === g('overlay')) closePanel(); }
-function deletePanel() { if (activeId) deleteTask(activeId); }
 
 // ─── TIMER ENGINE ────────────────────────────────────────────────────────────
 // Persists across page refresh via localStorage.
@@ -589,11 +783,9 @@ function timerPauseToggle() {
     clearInterval(timerTick); timerTick = null;
   }
   timerSave();
-  // Update pause button states in both session card and panel footer
   paintPause();
 }
 function paintPause() {
-  g('pfBtnPause').classList.toggle('pf-btn-pause--paused', timerPaused);
   g('hscBtnPause').textContent = timerPaused ? SESSION_RESUME : SESSION_PAUSE;
 }
 
@@ -619,13 +811,6 @@ function timerRenderCountdown(remainingMs) {
   const secs = Math.max(0, Math.ceil(remainingMs / 1000));
   const m = Math.floor(secs / 60), s = secs % 60;
   const label = String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
-  const pct = timerDuration > 0
-    ? Math.round(((timerDuration - remainingMs) / timerDuration) * 100) : 0;
-  // Panel footer ring (circumference 100.5)
-  const pfc = g('pfCountdown'); if (pfc) pfc.textContent = label;
-  const pfr = g('pfRingFg');
-  if (pfr) pfr.style.strokeDashoffset = (100.5 * (1 - pct / 100)).toFixed(1);
-
   // Session card big countdown
   const hmc = g('hmtCountdown'); if (hmc) hmc.textContent = label;
 }
@@ -645,37 +830,8 @@ function timerSyncAll() {
     if (timerEndsAt) timerRenderCountdown(timerEndsAt - Date.now());
   }
 
-  // Panel footer — only update if panel is open
-  if (activeId) timerSyncFooter(activeId);
-
-  // Re-render so the running dot follows the task wherever it appears
   render();
 }
-
-// Show correct footer state for currently open task
-function timerSyncFooter(taskId) {
-  const thisTaskRunning = timerTaskId === taskId;
-  pfShow(thisTaskRunning ? 'running' : 'idle');
-  if (thisTaskRunning) {
-    if (timerEndsAt) timerRenderCountdown(timerEndsAt - Date.now());
-  }
-  // Highlight last-used duration in idle state
-  if (!thisTaskRunning) {
-    document.querySelectorAll('.pf-dur').forEach(btn => {
-      btn.classList.toggle('pf-dur--last', parseInt(btn.dataset.mins) === timerSelectedMins);
-    });
-  }
-}
-
-function pfShow(state) {
-  const ids = { idle:'pfIdle', picking:'pfPicking', running:'pfRunning', create:'pfCreate' };
-  Object.entries(ids).forEach(([k, id]) => {
-    const el = g(id); if (!el) return;
-    el.classList.toggle('pf-state--hidden', k !== state);
-  });
-}
-
-
 
 function timerShowPrompt(taskId, type) {
   const task = byId(taskId); if (!task) return;
@@ -701,6 +857,7 @@ function timerShowPrompt(taskId, type) {
     el.replaceWith(clone);
   });
 
+  g('timerModalContinue').textContent = TIMER_RESUME_BTN;
   g('timerModalSkip').textContent = TIMER_SKIP_BTN;
   g('timerModalCta').textContent  = isBrick ? TIMER_BRICK_BTN : TIMER_PARK_BTN;
 
@@ -717,210 +874,6 @@ function timerShowPrompt(taskId, type) {
   });
 }
 
-function renderPanelContent(id) {
-  const t = byId(id); if (!t) return;
-
-  updatePanelCtxBar(t);
-  updatePanelOrb(t.sc, t.tier.key);
-  g('pScoreBar').classList.remove('visible');
-  g('pFormulaHint').classList.remove('visible');
-  g('pTier').textContent = tierUI(t.tier.key).label; g('pTier').style.color = tierUI(t.tier.key).color;
-  g('pNameInput').value  = t.name;
-  setTimeout(() => { const el = g('pNameInput'); if (el) autoResize(el); }, 0);
-  g('pNudge').textContent = tierUI(t.tier.key).nudge;
-  const noteEl = g('pNote'); noteEl.value = t.note || ''; setTimeout(() => autoResize(noteEl), 0);
-
-  paintSliders(SLIDERS_EDIT, t.i, t.u, t.s);
-  g('eImp').value = t.i; g('eUrg').value = t.u; g('eSim').value = t.s;
-
-  // Bricks list
-  g('pBricksLabel').style.display = '';
-  renderBrickList(t);
-
-  // Brick CTA
-  const cta = g('pBrickCta');
-  if (addingBrick) {
-    cta.innerHTML = `<div class="brick-input-row">
-      <input class="brick-input" id="brickInp" type="text" placeholder="${BRICK_PLACEHOLDER}" maxlength="120"/>
-      <button class="btn-bsave"   id="btnBrickSave">${BRICK_BTN_SAVE}</button>
-      <button class="btn-bcancel" id="btnBrickCancel">${BRICK_BTN_CANCEL}</button>
-    </div>`;
-    const inp = g('brickInp');
-    if (inp) {
-      inp.addEventListener('keydown', e => {
-        if (e.key === 'Enter')  { commitBrick(t.id); }
-        if (e.key === 'Escape') { addingBrick = false; renderPanelContent(t.id); }
-      });
-      setTimeout(() => inp.focus(), 20);
-    }
-    const btnSave   = g('btnBrickSave');   if (btnSave)   btnSave.addEventListener('click', () => commitBrick(t.id));
-    const btnCancel = g('btnBrickCancel'); if (btnCancel) btnCancel.addEventListener('click', () => { addingBrick = false; renderPanelContent(t.id); });
-  } else if (t.s >= 3) {
-    cta.innerHTML = `<span class="brick-link" id="brickLinkCta">+ ${BRICK_NUDGES_EASY[Math.min(t.bricks.length, BRICK_NUDGES_EASY.length-1)]}</span>`;
-    const lnk = g('brickLinkCta'); if (lnk) lnk.addEventListener('click', () => { addingBrick = true; renderPanelContent(t.id); });
-  } else {
-    const nudge = BRICK_NUDGES_HARD[Math.min(t.bricks.length, BRICK_NUDGES_HARD.length-1)];
-    cta.innerHTML = `<div class="brick-cta" id="brickCtaCard">
-      <div class="brick-cta-text"><div class="brick-cta-h">${nudge.h}</div><div class="brick-cta-s">${nudge.s}</div></div>
-      <button class="btn-drop-brick">${BRICK_BTN_DROP}</button>
-    </div>`;
-    const card = g('brickCtaCard'); if (card) card.addEventListener('click', () => { addingBrick = true; renderPanelContent(t.id); });
-  }
-
-  const sick = !t.done && t.bricks.length >= 5;
-  const hEl  = g('pBrickHealth');
-  if (sick) hEl.textContent = BRICK_HEALTH_MSG(t.bricks.length);
-  hEl.classList.toggle('hidden', !sick);
-
-  // Planned bricks (next steps)
-  renderPlanned(t);
-  syncMobilePanel();
-
-}
-
-function renderBrickList(t) {
-  const el = g('pBrickList'); if (!el) return;
-  const bricks = [...t.bricks].reverse(); // newest first
-  if (!bricks.length) { el.innerHTML = ''; return; }
-  let html = `<ul class="bl-list">`;
-  bricks.forEach(b => {
-    const isExp = String(b.id) === String(expandedBrickId);
-    html += `<li class="bl-row${isExp ? ' bl-expanded' : ''}" data-bid="${b.id}">
-      <div class="bl-sq bl-sq-laid"></div>
-      <div class="bl-text">${b.text.replace(/</g,'&lt;')}</div>
-      <span class="bl-ts">${fmtAgo(b.ts)}</span>
-      ${isExp ? `<button class="bl-del" data-bid="${b.id}">Remove</button>` : ''}
-    </li>`;
-  });
-  html += `</ul>`;
-  el.innerHTML = html;
-  el.querySelectorAll('.bl-row').forEach(row => {
-    row.addEventListener('click', e => {
-      e.stopPropagation();
-      if (e.target.closest('.bl-del')) return;
-      const bid = row.dataset.bid;
-      expandedBrickId = String(expandedBrickId) === String(bid) ? null : bid;
-      renderBrickList(t);
-    });
-  });
-  el.querySelectorAll('.bl-del').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); deleteBrick(t.id, btn.dataset.bid); });
-  });
-}
-
-function renderPlanned(t) {
-  const el = g('pPlanned'); if (!el) return;
-  const items = t.planned || [];
-  let html = '';
-  if (items.length) {
-    html += `<div class="bl-divider">↓ steps</div><ul class="bl-list bl-steps">`;
-    items.forEach(p => {
-      html += `<li class="bl-row bl-step-row" data-pid="${p.id}">
-        <button class="bl-sq bl-sq-step" data-pid="${p.id}" title="Done — turns into a brick"></button>
-        <div class="bl-body">
-          <div class="bl-text">${p.text.replace(/</g,'&lt;')}</div>
-        </div>
-        <button class="bl-step-del" data-pid="${p.id}" title="Remove">×</button>
-      </li>`;
-    });
-    html += `</ul>`;
-  }
-  html += `<span class="brick-link step-link" id="stepLinkCta">+ What's the next step?</span>
-  <div class="step-input-row hidden" id="stepInputRow">
-    <input class="brick-input" id="stepInp" type="text" placeholder="What's the next concrete step?" maxlength="120"/>
-    <button class="btn-bsave" id="btnStepSave">Add</button>
-    <button class="btn-bcancel" id="btnStepCancel">Cancel</button>
-  </div>`;
-  el.innerHTML = html;
-
-  el.querySelectorAll('.bl-sq-step').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); promotePlanned(t.id, btn.dataset.pid); });
-  });
-  el.querySelectorAll('.bl-step-del').forEach(btn => {
-    btn.addEventListener('click', () => deletePlanned(t.id, btn.dataset.pid));
-  });
-
-  const cta = g('stepLinkCta'), row = g('stepInputRow'), inp = g('stepInp');
-  const btnSave = g('btnStepSave'), btnCancel = g('btnStepCancel');
-  if (cta) cta.addEventListener('click', () => { cta.classList.add('hidden'); row.classList.remove('hidden'); setTimeout(() => inp && inp.focus(), 20); });
-  const doAdd = () => { if (inp && inp.value.trim()) addPlanned(t.id, inp.value); };
-  if (btnSave)   btnSave.addEventListener('click', doAdd);
-  if (btnCancel) btnCancel.addEventListener('click', () => { row.classList.add('hidden'); cta.classList.remove('hidden'); });
-  if (inp)       inp.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); if (e.key === 'Escape') { row.classList.add('hidden'); cta.classList.remove('hidden'); } });
-}
-
-function updateEditPreview() {
-  const i = +g('eImp').value, u = +g('eUrg').value, s = +g('eSim').value;
-  paintSliders(SLIDERS_EDIT, i, u, s);
-  if (panelMode === 'create' || panelMode === 'triage') {
-    const sc = calcScore(i, u, s), tier = getTier(sc);
-    updatePanelOrb(sc, tier.key);
-    g('pTier').textContent = tierUI(tier.key).label; g('pTier').style.color = tierUI(tier.key).color;
-    g('pNudge').textContent = tierUI(tier.key).nudge;
-    syncMobilePanel();
-    return;
-  }
-  const t = byId(activeId); if (!t) return;
-  const newSc = calcScore(i, u, s), newTier = getTier(newSc), delta = newSc - t.sc;
-  const changed = i !== t.i || u !== t.u || s !== t.s;
-  const bar = g('pScoreBar');
-  if (changed) {
-    g('pScoreFrom').textContent     = t.sc;          g('pScoreFrom').style.color     = tierUI(t.tier.key).color;
-    g('pScoreFromTier').textContent = tierUI(t.tier.key).label;   g('pScoreFromTier').style.color = tierUI(t.tier.key).color;
-    g('pScoreTo').textContent       = newSc;          g('pScoreTo').style.color       = tierUI(newTier.key).color;
-    g('pScoreToTier').textContent   = tierUI(newTier.key).label;  g('pScoreToTier').style.color = tierUI(newTier.key).color;
-    const diff = g('pScoreDiff');
-    diff.textContent = delta === 0 ? '±0' : delta > 0 ? `+${delta}` : `${delta}`;
-    diff.className   = `psb-diff ${delta === 0 ? 'delta-same' : delta > 0 ? 'delta-up' : 'delta-down'}`;
-    bar.classList.add('visible');
-    const hints = [];
-    if (s !== t.s) hints.push(s > t.s ? FORMULA_HINTS.s_up : FORMULA_HINTS.s_down);
-    if (i !== t.i) hints.push(i > t.i ? FORMULA_HINTS.i_up : FORMULA_HINTS.i_down);
-    if (u !== t.u) hints.push(u > t.u ? FORMULA_HINTS.u_up : FORMULA_HINTS.u_down);
-    const hintEl = g('pFormulaHint');
-    if (hints.length) { hintEl.textContent = hints[0]; hintEl.classList.add('visible'); } else hintEl.classList.remove('visible');
-  } else {
-    bar.classList.remove('visible'); g('pFormulaHint').classList.remove('visible');
-  }
-}
-
-function applyScoreEdit() {
-  if (!activeId) return;
-  applyNewScore(activeId, +g('eImp').value, +g('eUrg').value, +g('eSim').value);
-  renderPanelContent(activeId);
-}
-
-function commitNameEdit() {
-  const t = byId(activeId); if (!t) return;
-  const inp = g('pNameInput'), name = inp?.value.trim();
-  if (name && name !== t.name) {
-    commitTask(() => { t.name = name; });
-    renderMain();
-    renderPanelContent(activeId);
-  } else if (!name && inp) { inp.value = t.name; autoResize(inp); }
-}
-
-function commitNoteEdit() {
-  const t = byId(activeId); if (!t) return;
-  const el = g('pNote'); if (!el) return;
-  if (el.value !== (t.note || '')) {
-    commitTask(() => { t.note = el.value; });
-    renderMain();
-  }
-}
-
-function commitBrick(id) {
-  const inp = g('brickInp'), text = inp?.value.trim();
-  if (!text) {
-    if (inp) {
-      inp.style.borderColor = 'var(--fire)'; inp.placeholder = BRICK_PLACEHOLDER_ERROR;
-      setTimeout(() => { inp.style.borderColor = ''; inp.placeholder = BRICK_PLACEHOLDER; }, 2000);
-    }
-    return;
-  }
-  addBrick(id, text);
-}
-
 // ─── DONE MODAL ──────────────────────────────────────────────────────────────
 
 function openDoneModal() {
@@ -929,12 +882,12 @@ function openDoneModal() {
   const c = CONGRATS[Math.min(Math.floor(done.length / 2), CONGRATS.length - 1)];
   g('doneEmoji').textContent    = c.emoji;
   g('doneCongrats').textContent = c.h;
-  g('doneSub').textContent      = `${c.s} · ${done.length} task${done.length > 1 ? 's' : ''} done.`;
+  g('doneSub').textContent      = `${c.s} · ${CONGRATS_COUNT(done.length)}`;
   g('doneTaskList').innerHTML   = done.map((t, i) => `
     <div class="done-task-row" style="animation-delay:${i*.04}s">
       <span class="done-task-check">✓</span>
       <span class="done-task-name" data-action="open-trophy" data-id="${t.id}">${esc(t.name)}</span>
-      ${t.bricks.length ? `<span class="done-task-bricks">🧱 ${t.bricks.length}</span>` : ''}
+      
       <span class="done-task-score">${t.sc}</span>
       <button class="done-task-reopen" data-action="reopen-from-done" data-id="${t.id}">${DONE_REOPEN_BTN}</button>
     </div>`).join('');
@@ -954,21 +907,21 @@ function openTrophy(id) {
   g('trHeading').textContent = msg.h;
   g('trTask').textContent    = t.name;
   const ls = t.doneAt ? t.doneAt - t.createdAt : 0;
-  g('trSub').textContent = ls > 0 ? TROPHY_SUB_DONE(fmtDuration(ls), t.sc) : TROPHY_SUB_NODONE(t.sc, tierUI(t.tier.key).label);
+  g('trSub').textContent = ls > 0 ? TROPHY_SUB_DONE(fmtDuration(ls), t.sc) : TROPHY_SUB_NODONE(t.sc);
   g('trKpis').innerHTML = `
     <div class="trophy-kpi"><div class="trophy-kpi-val" style="color:var(--latent)">${ls > 0 ? fmtDuration(ls) : '—'}</div><div class="trophy-kpi-label">${TROPHY_KPI_TIME}</div></div>
     <div class="trophy-kpi"><div class="trophy-kpi-val" style="color:var(--brick)">${t.bricks.length}</div><div class="trophy-kpi-label">${TROPHY_KPI_BRICKS}</div></div>
     <div class="trophy-kpi"><div class="trophy-kpi-val" style="color:${tierUI(t.tier.key).color}">${t.sc}</div><div class="trophy-kpi-label">${TROPHY_KPI_SCORE}</div></div>`;
   const events = [
-    { ts:t.createdAt, label:'Created', color:'#8B90A0' },
-    ...(t.edits||[]).map(ts => ({ ts, label:'Scored',  color:'#F59E0B' })),
-    ...t.bricks.map(b => ({ ts:b.ts, label:b.text.length > 18 ? b.text.slice(0,16)+'…' : b.text, color:'#7C6FF7' })),
-    ...(t.doneAt ? [{ ts:t.doneAt, label:'Done ✓', color:'#2DD4BF' }] : []),
+    { ts:t.createdAt, label:TROPHY_EVENTS.created, color:'#8B90A0' },
+    ...(t.edits||[]).map(ts => ({ ts, label:TROPHY_EVENTS.rated, color:'#F59E0B' })),
+    ...t.bricks.map(b => ({ ts:b.ts, label:esc((b.text || STEP_BLANK).length > 18 ? b.text.slice(0,16)+'…' : b.text || STEP_BLANK), color:'#7C6FF7' })),
+    ...(t.doneAt ? [{ ts:t.doneAt, label:TROPHY_EVENTS.done, color:'#2DD4BF' }] : []),
   ].sort((a,b) => a.ts - b.ts);
   renderTimeline(events, t.createdAt, t.doneAt || Date.now());
   g('trBricks').innerHTML = !t.bricks.length
     ? `<div class="trophy-no-bricks">${TROPHY_NO_BRICKS}</div>`
-    : t.bricks.map(b => `<div class="trophy-brick-row"><span class="trophy-brick-icon">🧱</span><span class="trophy-brick-text">${esc(b.text)}</span><span class="trophy-brick-age">${fmtAgo(b.ts)}</span></div>`).join('');
+    : t.bricks.map(b => `<div class="trophy-brick-row"><span class="trophy-brick-icon">✓</span><span class="trophy-brick-text">${esc(b.text || STEP_BLANK)}</span><span class="trophy-brick-age">${fmtAgo(b.ts)}</span></div>`).join('');
   openModal('trophyOverlay');
 }
 
@@ -991,7 +944,7 @@ function renderTimeline(events, startTs, endTs) {
     const top=i%2===0, y1=top?midY-r:midY+r, lY=top?midY-r-14:midY+r+14;
     svg += `<line x1="${ev.x}" y1="${y1}" x2="${ev.x}" y2="${top?y1-6:y1+6}" stroke="${ev.color}" stroke-width="1" opacity=".5"/>`;
     svg += `<circle cx="${ev.x}" cy="${midY}" r="${r}" fill="${ev.color}" stroke="#FFFFFF" stroke-width="2"/>`;
-    svg += `<text x="${ev.x}" y="${lY}" text-anchor="middle" font-size="8" font-family="JetBrains Mono,monospace" fill="#8B90A0" letter-spacing="0.04em">${ev.label}</text>`;
+    svg += `<text x="${ev.x}" y="${lY}" text-anchor="middle" font-size="8" font-family="Archivo,Arial,sans-serif" fill="#8B90A0" letter-spacing="0.04em">${ev.label}</text>`;
   });
   g('trTimeline').innerHTML = svg + '</svg>';
 }
@@ -1131,116 +1084,17 @@ function dbDone(id) {
   dbAfterAnswer(id);
 }
 
-// "Let it go" deletes straight away, with a 5-second Undo (§9)
+// "Let it go" deletes straight away, with a 5-second Undo
 function dbLetGo(id) {
-  const idx = tasks.findIndex(t => t.id === id); if (idx < 0) return;
-  const snapshot = JSON.parse(JSON.stringify(tasks[idx]));
-  if (timerTaskId === id) timerStopSilent();
-  commitTask(() => { tasks.splice(idx, 1); });
-  if (activeId === id) closePanel();
-  dbAfterAnswer(id);
-  showUndoToast(UNDO_LET_GO(snapshot.name), () => {
-    const restored = migrateTask(snapshot);
-    commitTask(() => { tasks.splice(Math.min(idx, tasks.length), 0, restored); });
-    dbHandled.delete(id); dbReviewed.delete(id);
-    if (id === dbIdeaId) dbIdeaSeen = false;
-    render();
-    if (driftBoxIsOpen()) { renderDriftBox(); dbFocusCard(); }
+  letGo(id, {
+    after: () => dbAfterAnswer(id),
+    restored: () => {
+      dbHandled.delete(id); dbReviewed.delete(id);
+      if (id === dbIdeaId) dbIdeaSeen = false;
+      if (driftBoxIsOpen()) { renderDriftBox(); dbFocusCard(); }
+    },
   });
 }
-
-// ─── MOBILE TASK PANEL (v26.1, ≤768px) ───────────────────────────────────────
-// Drift box language: segmented buttons instead of sliders, tap saves (with Undo),
-// Rating / Bricks tabs, slipping line, and one nudge line toward Bricks. Desktop is unchanged.
-
-const SEG_AXES = { i:['eImp', IMP_WORDS], u:['eUrg', URG_WORDS], s:['eSim', SIM_WORDS] };
-// Optional pulsing dot on the Bricks tab. Off by default — test whether the nudge line alone is enough.
-const MOBILE_BRICKS_DOT = false;
-
-function buildSegments() {
-  Object.entries(SEG_AXES).forEach(([k, [, words]]) => {
-    const K = k.toUpperCase();
-    g('pSegLbl' + K).textContent = AXIS_NAME[k];
-    g('pSeg' + K).innerHTML = [1, 2, 3, 4].map(v =>
-      `<button type="button" class="pm-seg-btn" data-axis="${k}" data-v="${v}" role="radio" aria-checked="false">${words[v]}</button>`).join('');
-  });
-  g('pMTabRating').textContent = PANEL_TAB_RATING;
-}
-
-function paintSegments(i, u, s) {
-  const vals = { i, u, s };
-  document.querySelectorAll('.pm-seg-btn').forEach(b => {
-    const on = +b.dataset.v === vals[b.dataset.axis];
-    b.classList.toggle('is-current', on);
-    b.setAttribute('aria-checked', String(on));
-  });
-}
-
-// Create / triage: a tap only previews (saved by Add). View: a tap saves, the ring updates, Undo for 5 s.
-function segRate(axis, v) {
-  if (panelMode !== 'view') { g(SEG_AXES[axis][0]).value = v; updateEditPreview(); return; }
-  const t = byId(activeId); if (!t) return;
-  const same = t[axis] === v;
-  if (same && axis !== 'u') return;           // re-tapping Urgency = "still accurate" → restarts its clock
-  const before = { i:t.i, u:t.u, s:t.s, sc:t.sc, tier:t.tier, urgencySetAt:t.urgencySetAt, urgencyLog:t.urgencyLog, edits:[...(t.edits || [])] };
-  commitTask(() => {
-    if (axis === 'u') {
-      const now = Date.now();
-      t.urgencyLog = nextUrgencyLog(t, { i:t.i, u:v, s:t.s }, 'panel', now);   // before the rating changes; Undo restores it
-      t.urgencySetAt = now;
-    }
-    t[axis] = v; t.sc = calcScore(t.i, t.u, t.s); t.tier = getTier(t.sc);
-    if (!t.edits) t.edits = []; t.edits.push(Date.now());
-  });
-  render();
-  const id = t.id;
-  showUndoToast(same ? RATING_CONFIRMED(URG_WORDS[v]) : RATING_SAVED(AXIS_NAME[axis], SEG_AXES[axis][1][v]), () => {
-    const x = byId(id); if (!x) return;
-    commitTask(() => Object.assign(x, before));
-    render();
-  });
-}
-
-function mobileTab(key) { if (activePanelTab !== key) openPanelTab(key); else syncMobilePanel(); }
-
-// Keeps tabs, slipping line, rating age and the Bricks nudge in step with the panel state.
-function syncMobilePanel() {
-  const panel = g('panel'); if (!panel) return;
-  panel.dataset.mode = panelMode;
-  const t = panelMode === 'view' ? byId(activeId) : null;
-
-  g('pMTabBricksLbl').textContent = PANEL_TAB_BRICKS(t ? (t.bricks || []).length : 0);
-  [['score', 'pMTabRating'], ['progress', 'pMTabBricks']].forEach(([k, id]) => {
-    const on = activePanelTab === k, b = g(id);
-    b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on));
-  });
-
-  const slipping = !!(t && slipLevel(t));
-  const age = t && !isDrifted(t) ? RATED_AGO(URG_WORDS[t.u], ratedAgoPhrase(t)) : '';
-  const sl = g('pSlipLine');
-  sl.textContent = slipping ? age : '';
-  sl.classList.toggle('hidden', !slipping);
-  // Not slipping: the age stays quiet, under the Urgency control
-  const ua = g('pUrgAge');
-  ua.textContent = !slipping && age ? age : '';
-  ua.classList.toggle('hidden', slipping || !age);
-
-  const kind = !t ? '' : slipping ? 'slip' : t.s <= 2 ? 'hard' : '';
-  const nudge = g('pBrickNudge');
-  nudge.textContent = kind === 'slip' ? NUDGE_BRICKS_SLIP : kind === 'hard' ? NUDGE_BRICKS_HARD : '';
-  nudge.className = 'pm-nudge' + (kind ? ' pm-nudge-' + kind : ' hidden');
-  const dot = g('pMTabDot');
-  dot.className = 'pm-dot' + (MOBILE_BRICKS_DOT && kind && activePanelTab !== 'progress' ? ' pm-dot-' + kind : ' hidden');
-}
-
-buildSegments();
-g('pSegWrap').addEventListener('click', e => {
-  const b = e.target.closest('.pm-seg-btn'); if (b) segRate(b.dataset.axis, +b.dataset.v);
-});
-g('pMTabRating').addEventListener('click', () => mobileTab('score'));
-g('pMTabBricks').addEventListener('click', () => mobileTab('progress'));
-g('pBrickNudge').addEventListener('click', () => mobileTab('progress'));
-g('panelHandle').addEventListener('click', closePanel);
 
 // ─── UNDO TOAST ──────────────────────────────────────────────────────────────
 
@@ -1257,17 +1111,20 @@ function runUndo()       { const fn = undoFn; hideUndoToast(); if (fn) fn(); }
 
 // ─── RENDER ──────────────────────────────────────────────────────────────────
 
-function render() {
+// Re-rendering replaces buttons: keepFocus gives the focus back to the same one
+function render() { keepFocus(_render); }
+function _render() {
   renderTidy();
   renderMain();
-  if (activeId && byId(activeId)) renderPanelContent(activeId);
+  if (activeId) renderTask();
+  if (rate) renderRate();
+  renderLand();
   if (reviewId) renderReview();
 }
 
 // ─── HOME (v27 spec §3) ──────────────────────────────────────────────────────
 // Five tasks at most. The mode re-ranks them; everything from number 6 down is one step away.
 
-const MOBILE_MQ = window.matchMedia('(max-width: 768px)');    // old task panel and sheets, until steps 2–4
 const DESK_MQ   = window.matchMedia('(min-width: 1024px)');   // Home: desktop layout from here
 const HOME_MAX   = 5;
 const MODE_ORDER = ['quick', 'zone', 'focus'];
@@ -1290,10 +1147,10 @@ function listTasks() { return tasks.filter(t => !t.done && !isDrifted(t)); }
 // Re-rendering replaces the buttons: give the focus back to the same one (keyboard use)
 function keepFocus(fn) {
   const a = document.activeElement, act = a?.dataset?.action, id = a?.dataset?.id;
-  const box = act && a.closest('#home, #allScreen');
+  const box = act && a.closest('#home, #allScreen, #taskScreen, #reviewScreen');
   fn();
   if (!box || document.contains(a)) return;
-  [...box.querySelectorAll(`[data-action="${act}"]`)].find(b => b.dataset.id === id)?.focus();
+  [...box.querySelectorAll(`[data-action="${act}"]`)].find(b => b.dataset.id === id)?.focus({ preventScroll: true });
 }
 
 // ── Small building blocks ──
@@ -1348,21 +1205,22 @@ function renderModes() {
 function renderCantWait(hiddenTasks) {
   const t = hiddenTasks.filter(isCantWait).sort((a, b) => b.sc - a.sc)[0];
   g('cantWait').innerHTML = t
-    ? `<button class="cant-wait" data-action="open-panel" data-id="${t.id}"><b>${CANT_WAIT}</b><span>${esc(t.name)}</span></button>` : '';
+    ? `<button class="cant-wait" data-action="open-task" data-id="${t.id}"><b>${CANT_WAIT}</b><span>${esc(t.name)}</span></button>` : '';
 }
 
 const scoreHtml = (t, cls) => `<span class="${cls}" aria-label="${SCORE_ARIA(t.sc)}">${t.sc}</span>`;
 
-// Desktop: the Blueprint sits at the foot of number 1, steps above, bricks below. Pressing it opens the task.
+// Desktop: the Blueprint sits at the foot of number 1, planned steps above, ticked ones below. Pressing it opens the task.
 const WALL_MAX = 3;
 function blueprintHtml(t) {
   const planned = t.planned || [], bricks = t.bricks || [];
   if (!planned.length && !bricks.length) return '';
-  const cell = (text, cls) => `<span class="${cls}">${esc(text || BRICK_BLANK)}</span>`;
+  const cell = (text, cls) => `<span class="${cls}">${esc(text || STEP_BLANK)}</span>`;
   const plus = n => n > 0 ? [`<span class="bp-more">+${n}</span>`] : [];
   const top = [...planned.slice(0, WALL_MAX).map(p => cell(p.text, 'bp-plan')), ...plus(planned.length - WALL_MAX)];
   const low = [...plus(bricks.length - WALL_MAX), ...bricks.slice(-WALL_MAX).map(b => cell(b.text, 'bp-laid'))];
-  return `<button class="lead-plan" data-action="open-panel" data-id="${t.id}">
+  return `<button class="lead-plan" data-action="open-task" data-id="${t.id}">
+    <span class="bp-title">${BLUEPRINT}</span>
     ${planned.length ? `<span class="bp-next">${esc(NEXT_STEP(planned[0].text))}</span><span class="bp-row">${top.join('')}</span>` : ''}
     ${bricks.length ? `<span class="bp-row">${low.join('')}</span>` : ''}
   </button>`;
@@ -1382,7 +1240,7 @@ function leadHtml(t) {
        </div>`;
   return `<section class="lead" data-task-id="${t.id}">
     <div class="lead-body">
-      <div class="lead-head"><h1 class="lead-name"><button data-action="open-panel" data-id="${t.id}">${esc(t.name)}</button></h1>${scoreHtml(t, 'lead-score')}</div>
+      <div class="lead-head"><h1 class="lead-name"><button data-action="open-task" data-id="${t.id}">${esc(t.name)}</button></h1>${scoreHtml(t, 'lead-score')}</div>
       ${movedToday(t) ? `<p class="lead-moved">${MOVED_TODAY}</p>` : ''}
       <p class="lead-said">${saidHtml(t)}${slipBadgeHtml(t)}</p>
       ${actions}
@@ -1406,7 +1264,7 @@ function rowHtml(t, n) {
   return `<div class="row" data-task-id="${t.id}">
     <span class="row-n">${n}</span>
     <div class="row-body">
-      <button class="row-name" data-action="open-panel" data-id="${t.id}"><span>${esc(t.name)}</span></button>
+      <button class="row-name" data-action="open-task" data-id="${t.id}"><span>${esc(t.name)}</span></button>
       <span class="row-words">${DESK_MQ.matches ? '' : scoreHtml(t, 'row-score') + ' '}${wordsHtml(t)}</span>${slipBadgeHtml(t)}
     </div>
     ${DESK_MQ.matches ? scoreHtml(t, 'row-score') : ''}
@@ -1440,7 +1298,7 @@ function _renderMain() {
   const rest   = ranked.filter(x => x.t.id !== leadId).slice(0, HOME_MAX - 1);
   const seen   = new Set([leadId, ...rest.map(x => x.t.id)]);
   const further = ranked.filter(x => !seen.has(x.t.id));
-  const ideas   = tasks.filter(t => isDrifted(t)).sort((a, b) => b.sc - a.sc);
+  const ideas   = tasks.filter(t => isDrifted(t)).sort((a, b) => (b.id === somedayTop) - (a.id === somedayTop) || b.sc - a.sc);
 
   renderModes();
   renderCantWait(further.map(x => x.t));
@@ -1479,7 +1337,7 @@ function fitLead() {
 }
 
 // Same size on every monitor (F-015): a bigger window only gives more margin.
-function fitScreen() { fitLead(); }
+function fitScreen() { fitLead(); fitTask(); placeName(); renderLand(); }
 
 // ─── TIDY UP ─────────────────────────────────────────────────────────────────
 // One door for what waits: New (captured, not rated) and A fresh look. The screens behind it
@@ -1508,19 +1366,19 @@ function closeTidy() { g('tidyPop').classList.add('hidden'); g('btnTidy').setAtt
 // ─── EVERYTHING ELSE ─────────────────────────────────────────────────────────
 
 const allIsOpen = () => !g('allScreen').classList.contains('hidden');
-function openAll() {
-  if (allIsOpen()) return;
-  g('allScreen').classList.remove('hidden');
-  g('home').inert = true;
+let somedayTop = null;   // a task just rated Someday shows on top of the section, until the page is closed
+function openAll(newId = null) {
+  if (newId) somedayTop = newId;
+  if (!allIsOpen()) showPage('allScreen');
   renderMain();
-  g('allScreen').scrollTop = 0;
   g('btnAllBack').focus({ preventScroll: true });
+  if (newId) document.querySelector('.all-ideas').scrollIntoView({ block: 'start' });
 }
 function closeAll() {
   if (!allIsOpen()) return;
-  g('allScreen').classList.add('hidden');
-  g('home').inert = !g('welcome').classList.contains('hidden');
-  fitLead();
+  somedayTop = null;
+  hidePage('allScreen');
+  renderMain();
   g('btnAll').focus({ preventScroll: true });
 }
 
@@ -1530,7 +1388,7 @@ function renderAll(further, ideas) {
   g('allTasks').innerHTML = further.length ? rowsHtml(further, 'all') : `<p class="all-none">${ALL_NO_TASKS}</p>`;
   g('allIdeasTitle').textContent = ALL_IDEAS(ideas.length);
   g('allIdeas').innerHTML = ideas.length ? ideas.map(t =>
-    `<button class="idea" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}">${esc(t.name)}</button>`).join('') : `<p class="all-none">${ALL_NO_IDEAS}</p>`;
+    `<button class="idea${t.id === somedayTop ? ' is-new' : ''}" data-action="open-task" data-id="${t.id}" data-task-id="${t.id}">${esc(t.name)}</button>`).join('') : `<p class="all-none">${ALL_NO_IDEAS}</p>`;
   g('btnAllDone').textContent = ALL_DONE(nDone);
   g('btnAllDone').classList.toggle('hidden', !nDone);
 }
@@ -1544,20 +1402,14 @@ function openMenu() { closeAll(); menuEl.open = true; }
 // Review: the Blueprint, to confirm or correct. Every correction is saved at once, so "Not yet" loses nothing.
 // Finished: "That's off your mind." on a wall of bricks.
 
-let reviewId = null, reviewAfter = null, reviewEdit = null;   // reviewEdit: id of the item being edited, or 'add'
+let reviewId = null, reviewAfter = null;
 let finishId = null, finishAfter = null;
-const fullScreenOpen = () => reviewId !== null || finishId !== null;
-
-function setBehind(off) {
-  g('home').inert = off || allIsOpen() || !g('welcome').classList.contains('hidden');
-  g('allScreen').inert = off; g('driftBoxOverlay').inert = off;
-}
+const fullScreenOpen = () => LAYERS.slice(2).some(isOpen);
 
 function openReview(id, after = null) {
-  reviewId = id; reviewAfter = after; reviewEdit = null;
+  reviewId = id; reviewAfter = after; wall = { edit: null, open: null };
   closeCapture(); hideUndoToast();
-  g('reviewScreen').classList.remove('hidden');
-  setBehind(true);
+  showPage('reviewScreen');
   renderReview();
   placeReview();
   g('reviewScreen').scrollTop = 0;
@@ -1573,84 +1425,26 @@ function placeReview() {
 }
 function closeReview() {
   if (reviewId === null) return;
-  reviewId = reviewAfter = reviewEdit = null;
-  g('reviewScreen').classList.add('hidden');
-  setBehind(false);
-  renderMain();
-}
-
-function reviewItemHtml(x, kind) {
-  const act = (a, label, cls = '') => `<button class="rv-btn ${cls}" data-action="${a}" data-id="${esc(x.id)}">${label}</button>`;
-  if (reviewEdit === String(x.id)) {
-    return `<div class="rv rv-${kind} is-editing">
-      <input class="rv-input" id="rvInput" type="text" maxlength="200" value="${esc(x.text || '')}" aria-label="${REVIEW_EDIT}">
-      <span class="rv-acts">${act('rv-save', REVIEW_SAVE, 'is-main')}${kind === 'laid' ? act('rv-unlay', REVIEW_UNLAY) + act('rv-remove', REVIEW_REMOVE) : ''}${act('rv-cancel', REVIEW_CANCEL)}</span>
-    </div>`;
-  }
-  return `<div class="rv rv-${kind}"><span class="rv-text">${esc(x.text || BRICK_BLANK)}</span>
-    <span class="rv-acts">${kind === 'plan'
-      ? act('rv-drop', REVIEW_DROP) + act('rv-edit', REVIEW_EDIT) + act('rv-lay', REVIEW_LAY, 'is-main')
-      : act('rv-edit', REVIEW_EDIT)}</span></div>`;
+  reviewId = reviewAfter = null; wall = { edit: null, open: null };
+  hidePage('reviewScreen');
+  render();
 }
 
 function renderReview() {
   const t = byId(reviewId);
   if (!t || t.done) return closeReview();          // finished or removed on another device
-  if (document.activeElement?.id === 'rvInput') return;   // don't redraw under the user's fingers
+  if (typingIn('stepInput')) return;   // don't redraw under the user's fingers
   g('reviewName').textContent = t.name;
   g('reviewLine').textContent = REVIEW_LINE(t.planned.length);
-  // One wall: next step just above the last brick laid, oldest brick at the bottom
-  g('reviewWall').innerHTML = (reviewEdit === 'add'
-      ? `<div class="rv rv-plan is-editing"><input class="rv-input" id="rvInput" type="text" maxlength="200" placeholder="${REVIEW_ADD_PH}" aria-label="${REVIEW_ADD_PH}">
-         <span class="rv-acts"><button class="rv-btn is-main" data-action="rv-save">${REVIEW_ADD_BTN}</button><button class="rv-btn" data-action="rv-cancel">${REVIEW_CANCEL}</button></span></div>`
-      : `<button class="rv-add" data-action="rv-add">${REVIEW_ADD}</button>`)
-    + [...t.planned].reverse().map(p => reviewItemHtml(p, 'plan')).join('')
-    + [...t.bricks].reverse().map(b => reviewItemHtml(b, 'laid')).join('');
-}
-function redrawReview(focusInput) {
-  document.activeElement?.blur?.();
-  renderReview();
-  const el = focusInput ? g('rvInput') : null;
-  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
-  else if (reviewId !== null) g('btnReviewYes').focus({ preventScroll: true });
-}
-
-function reviewAct(action, id) {
-  const t = byId(reviewId); if (!t) return;
-  const taskId = t.id, same = x => String(x.id) === String(id);
-  const newBrick = text => ({ id: Date.now() + Math.random(), text, ts: Date.now() });
-  const input = g('rvInput'), typed = input ? input.value.trim() : '';
-  const keep = { bricks: [...t.bricks], planned: [...t.planned] };
-  const undoable = msg => showUndoToast(msg, () => {
-    const x = byId(taskId); if (!x) return;
-    commitTask(() => Object.assign(x, keep)); render();
-  });
-  if (action === 'rv-edit') { reviewEdit = String(id); return redrawReview(true); }
-  if (action === 'rv-add')  { reviewEdit = 'add';      return redrawReview(true); }
-  if (action === 'rv-save') {
-    if (reviewEdit === 'add') { if (typed) commitTask(() => t.bricks.push(newBrick(typed))); }
-    else if (typed) commitTask(() => {   // an edited brick keeps its date; empty text keeps the old one
-      const change = x => String(x.id) === reviewEdit ? { ...x, text: typed } : x;
-      t.bricks = t.bricks.map(change); t.planned = t.planned.map(change);
-    });
-  }
-  if (action === 'rv-lay') commitTask(() => {
-    const p = t.planned.find(same); if (!p) return;
-    t.planned = t.planned.filter(x => !same(x)); t.bricks.push(newBrick(p.text));
-  });
-  if (action === 'rv-unlay') commitTask(() => {   // becomes the next step again
-    const b = t.bricks.find(same); if (!b) return;
-    t.bricks = t.bricks.filter(x => !same(x)); t.planned = [{ id: b.id, text: typed || b.text || BRICK_BLANK }, ...t.planned];
-  });
-  if (action === 'rv-drop')   { commitTask(() => { t.planned = t.planned.filter(x => !same(x)); }); undoable(REVIEW_DROPPED); }
-  if (action === 'rv-remove') { commitTask(() => { t.bricks  = t.bricks.filter(x => !same(x)); });  undoable(REVIEW_REMOVED); }
-  reviewEdit = null;
-  redrawReview();
+  g('reviewWall').innerHTML = (wall.edit === 'add'
+      ? `<div class="st st-plan is-editing"><input id="stepInput" type="text" maxlength="200" placeholder="${REVIEW_ADD_PH}" aria-label="${REVIEW_ADD_PH}" enterkeyhint="done">
+         <span class="st-acts">${stepBtn('st-save', '', STEP_ADD, 'is-main')}${stepBtn('st-cancel', '', STEP_CANCEL)}</span></div>`
+      : `<button class="st-new" data-action="st-add">${REVIEW_ADD}</button>`) + wallRows(t, 'review');
 }
 
 function confirmReview() {
   const id = reviewId, after = reviewAfter; if (!byId(id)) return closeReview();
-  if (g('rvInput')?.value.trim()) reviewAct('rv-save');   // a correction still being typed is kept
+  if (g('stepInput')?.value.trim()) wallAct('st-save');   // a correction still being typed is kept
   markDone(id);
   closeReview();
   openFinish(id, after);
@@ -1682,16 +1476,14 @@ function openFinish(id, after = null) {
   g('finishFacts').textContent = FINISH_FACTS(Math.floor((t.doneAt - t.createdAt) / DAY_MS), t.bricks.length);
   g('finishWallTop').innerHTML = wallHtml(Math.ceil(innerHeight / (DESK_MQ.matches ? 76 : 52)), true);
   g('finishWallLow').innerHTML = wallHtml(1, false);
-  g('finishScreen').classList.remove('hidden');
-  setBehind(true);
+  showPage('finishScreen');
   g('btnFinishBack').focus({ preventScroll: true });
 }
 function closeFinish() {
   if (finishId === null) return;
   const id = finishId, after = finishAfter, t = byId(id);
   finishId = finishAfter = null;
-  g('finishScreen').classList.add('hidden');
-  setBehind(false);
+  hidePage('finishScreen');
   render();
   if (after) after();
   else document.querySelector('#home .lead-go')?.focus({ preventScroll: true });
@@ -1708,15 +1500,16 @@ document.addEventListener('click', e => {
   const action = el.dataset.action;
   const id     = el.dataset.id !== undefined ? el.dataset.id : null;   // ids are uuid strings since v26.2
   switch (action) {
-    case 'open-panel':       e.stopPropagation(); openPanel(id);            break;
+    case 'open-task':        e.stopPropagation(); openTask(id);             break;
     case 'toggle-done':      e.stopPropagation(); finishTask(id);           break;
-    case 'rv-edit': case 'rv-add': case 'rv-save': case 'rv-cancel': case 'rv-lay': case 'rv-unlay': case 'rv-drop': case 'rv-remove':
-      e.stopPropagation(); reviewAct(action, id); break;
-    case 'open-triage-for':      openTriageFor(id);                             break;
-    case 'triage-panel-skip':    panelTriageSkip();                             break;
-    case 'triage-panel-delete':  panelTriageDelete();                           break;
-    case 'create-panel-delete':  panelCreateDelete();                           break;
-    case 'delete-inbox':     e.stopPropagation(); deleteInboxItem(id);      break;
+    case 'st-edit': case 'st-add': case 'st-open': case 'st-save': case 'st-cancel': case 'st-tick': case 'st-untick': case 'st-drop': case 'st-remove':
+      e.stopPropagation(); wallAct(action, id); break;
+    case 'task-rename':      startRename();                                 break;
+    case 'task-start':       taskAsk = true; renderTask(); g('taskGo').querySelector('.times button').focus(); break;
+    case 'task-ask-cancel':  taskAsk = false; renderTask(); g('taskGo').querySelector('button').focus();       break;
+    case 'task-time':        taskStart(+el.dataset.mins, id);               break;
+    case 'task-clock':       closeTask(); closeAll();                       break;
+    case 'task-finish':      finishTask(activeId, 'panel');                 break;
     case 'select-search':    selectSearchResult(id);                        break;
     case 'open-trophy':      openTrophy(id);                                break;
     case 'reopen-from-done': e.stopPropagation(); reopenFromDone(id);       break;
@@ -1755,12 +1548,12 @@ function searchKeydown(e) {
   const items=document.querySelectorAll('.search-result');
   if      (e.key==='ArrowDown') { e.preventDefault(); searchSelectedIdx=Math.min(searchSelectedIdx+1,items.length-1); }
   else if (e.key==='ArrowUp')   { e.preventDefault(); searchSelectedIdx=Math.max(searchSelectedIdx-1,0); }
-  else if (e.key==='Enter')  { const t=searchSelectedIdx>=0?searchResults[searchSelectedIdx]:searchResults.length===1?searchResults[0]:null; if (t) selectSearchResult(t.id); return; }
+  else if (e.key==='Enter')  { e.preventDefault(); const t=searchSelectedIdx>=0?searchResults[searchSelectedIdx]:searchResults.length===1?searchResults[0]:null; if (t) selectSearchResult(t.id); return; }
   items.forEach((el,i)=>el.classList.toggle('active',i===searchSelectedIdx));
   if (items[searchSelectedIdx]) items[searchSelectedIdx].scrollIntoView({block:'nearest'});
 }
 
-function selectSearchResult(id) { closeSearch(); const t = byId(id); if (t?.done) openTrophy(id); else openPanel(id); }
+function selectSearchResult(id) { closeSearch(); const t = byId(id); if (t?.done) openTrophy(id); else openTask(id); }
 
 const ratingWords = t => [IMP_WORDS[t.i], URG_WORDS[t.u].toLowerCase(), SIM_WORDS[t.s].toLowerCase()].join(', ');
 
@@ -1777,7 +1570,7 @@ function _doSearch() {
   const scored=tasks.map(t => {
     const nm=t.name.toLowerCase().includes(q);
     const no=(t.note||'').toLowerCase().includes(q);
-    const bk=(t.bricks||[]).some(b=>(b.text||'').toLowerCase().includes(q));
+    const bk=[...(t.bricks||[]),...(t.planned||[])].some(b=>(b.text||'').toLowerCase().includes(q));
     if (!nm&&!no&&!bk) return null;
     return { t, rank:nm?0:no?1:2, nm, no, bk };
   }).filter(Boolean).sort((a,b)=>a.rank-b.rank||b.t.sc-a.t.sc);
@@ -1788,12 +1581,12 @@ function _doSearch() {
   }
   el.innerHTML=scored.map(({t,nm,no,bk})=>{
     let mc='';
-    if (!nm&&no&&t.note)     { const i=t.note.toLowerCase().indexOf(q); mc=`Note: ${t.note.slice(Math.max(0,i-20),i+40).trim()}`; }
-    else if (!nm&&bk) { const b=t.bricks.find(b=>(b.text||'').toLowerCase().includes(q)); if (b?.text) mc=`Progress: ${b.text.slice(0,50)}`; }
+    if (!nm&&no&&t.note)     { const i=t.note.toLowerCase().indexOf(q); mc=`${SEARCH_IN.note}: ${t.note.slice(Math.max(0,i-20),i+40).trim()}`; }
+    else if (!nm&&bk) { const b=[...(t.bricks||[]),...(t.planned||[])].find(b=>(b.text||'').toLowerCase().includes(q)); if (b?.text) mc=`${SEARCH_IN.step}: ${b.text.slice(0,50)}`; }
     return `<div class="search-result${t.done?' sr-done':''}" data-action="select-search" data-id="${t.id}">
       <div class="sr-body">
         <div class="sr-name">${nm?highlight(esc(t.name),esc(q)):esc(t.name)}</div>
-        <div class="sr-meta">${t.done ? HERO_DONE : ratingWords(t)}</div>
+        <div class="sr-meta">${t.done ? SEARCH_DONE : ratingWords(t)}</div>
         ${mc?`<div class="sr-match-context">${highlight(esc(mc),esc(q))}</div>`:''}
       </div>
     </div>`;
@@ -1804,25 +1597,35 @@ function _doSearch() {
 
 document.addEventListener('keydown', e => {
   const inInput=['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
-  if (e.key==='Enter' && document.activeElement.id === 'rvInput') { e.preventDefault(); reviewAct('rv-save'); return; }
+  if (e.key==='Enter' && typingIn('stepInput')) { e.preventDefault(); wallAct('st-save'); return; }
+  if (e.key==='Enter' && rate && !landing_ && document.activeElement.matches('#rateAxes input')) { e.preventDefault(); rateGo(); return; }
   if (e.key==='Escape') {
     if (finishId !== null) { closeFinish(); return; }
-    if (reviewId !== null) { if (reviewEdit) reviewAct('rv-cancel'); else closeReview(); return; }
+    if (reviewId !== null) { if (wall.edit) wallAct('st-cancel'); else closeReview(); return; }
+    if (landing_) { landBack(); return; }
+    if (rate) { rateBack(); return; }
+    if (captureOpen) { closeCapture(); return; }
+    if (activeId) {
+      if (wall.edit || wall.open) wallAct('st-cancel');
+      else if (tune) { tune = null; renderTask(); g('btnTaskRate').focus({ preventScroll: true }); }
+      else if (taskAsk) { taskAsk = false; renderTask(); g('taskGo').querySelector('button').focus(); }
+      else closeTask();
+      return;
+    }
     // Overlay-level Escape is handled by capture-phase listeners on each overlay.
     // This fallback covers non-overlay layers only.
     if (driftBoxIsOpen()) { closeDriftBox(); return; }
-    if (captureOpen) { closeCapture(); return; }
     if (!g('tidyPop').classList.contains('hidden')) { closeTidy(); g('btnTidy').focus(); return; }
     if (menuEl.open) { menuEl.open = false; menuEl.querySelector('summary').focus(); return; }
-    if (allIsOpen()) { closeAll(); return; }
-    quickInput.blur(); return;
+    if (allIsOpen()) closeAll();
+    return;
   }
   if (inInput || fullScreenOpen() || !g('welcome').classList.contains('hidden')) return;
-  if ((e.key==='n'||e.key==='N')&&!activeId&&!doneModalOpen&&!trophyTaskId) {
+  if ((e.key==='n'||e.key==='N')&&!doneModalOpen&&!trophyTaskId) {
     e.preventDefault();
     openCapture();
   }
-  if (e.key==='/'&&!activeId&&!doneModalOpen&&!trophyTaskId&&!searchActive) { e.preventDefault(); openSearch(); }
+  if (e.key==='/'&&!doneModalOpen&&!trophyTaskId&&!searchActive) { e.preventDefault(); openSearch(); }
 });
 
 // ─── STATIC EVENT LISTENERS ──────────────────────────────────────────────────
@@ -1835,12 +1638,24 @@ onEscapeCapture('searchOverlay',     closeSearch);
 onEscapeCapture('driftBoxOverlay',   closeDriftBox);
 onEscapeCapture('trophyOverlay',     closeTrophy);
 onEscapeCapture('doneModalOverlay',  closeDoneModal);
-onEscapeCapture('overlay',           closePanel);
 
 // Header
 g('btnSearch').addEventListener('click', openSearch);
 g('btnHomeSearch').addEventListener('click', openSearch);
 g('btnLogo').addEventListener('click', () => setMode('balanced'));
+g('btnRateBack').addEventListener('click', rateBack);
+g('btnRateGo').addEventListener('click', rateGo);
+g('btnRateSkip').addEventListener('click', rateSkip);
+g('btnRateLetGo').addEventListener('click', rateLetGo);
+g('btnLandBack').addEventListener('click', landBack);
+g('btnLandOk').addEventListener('click', landOk);
+g('btnTaskBack').addEventListener('click', closeTask);
+g('btnTaskRate').addEventListener('click', toggleTune);
+g('btnTaskLetGo').addEventListener('click', () => letGo(activeId));
+g('taskNote').addEventListener('blur', () => { commitNote(); renderMain(); });
+g('planForm').addEventListener('submit', e => { e.preventDefault(); planStep(); });
+buildAxes('rateAxes', ratePick);
+buildAxes('taskAxes', saveTune);
 g('btnReviewBack').addEventListener('click', closeReview);
 g('btnReviewYes').addEventListener('click', confirmReview);
 g('btnFinishBack').addEventListener('click', closeFinish);
@@ -1853,7 +1668,7 @@ g('btnTidy').addEventListener('click', openTidy);
 g('btnTidyNew').addEventListener('click',  () => { closeTidy(); openTriage(); });
 g('btnTidyLook').addEventListener('click', () => { closeTidy(); openDriftBox(); });
 g('btnAdd').addEventListener('click', () => captureOpen ? closeCapture() : openCapture());
-g('btnAll').addEventListener('click', openAll);
+g('btnAll').addEventListener('click', () => openAll());
 g('btnAllBack').addEventListener('click', closeAll);
 g('btnAllDone').addEventListener('click', openDoneModal);
 // A click elsewhere closes what is open in the top bar
@@ -1865,9 +1680,6 @@ document.addEventListener('click', e => {
 g('driftBoxOverlay').addEventListener('click', maybeCloseDriftBox);
 g('btnDriftBoxClose').addEventListener('click', closeDriftBox);
 g('btnUndo').addEventListener('click', runUndo);
-
-// Create panel
-g('btnPanelCreate').addEventListener('click', addTaskFromPanel);
 
 // Search overlay
 g('searchOverlay').addEventListener('click', maybeCloseSearch);
@@ -1881,107 +1693,78 @@ g('trophyOverlay').addEventListener('click', maybeTrophyClose);
 g('btnTrophyClose').addEventListener('click', closeTrophy);
 g('btnTrophyReopen').addEventListener('click', reopenFromTrophy);
 
-// Detail panel
-g('overlay').addEventListener('click', maybeClose);
-g('btnPanelClose').addEventListener('click', closePanel);
-
-// Panel chevron menu
-function panelMenuOpen() {
-  g('panelMenuDropdown').classList.remove('hidden');
-  g('btnPanelMenu').classList.add('active');
-}
-function panelMenuClose() {
-  g('panelMenuDropdown').classList.add('hidden');
-  g('btnPanelMenu').classList.remove('active');
-}
-function panelMenuToggle() {
-  g('panelMenuDropdown').classList.contains('hidden') ? panelMenuOpen() : panelMenuClose();
-}
-g('btnPanelMenu').addEventListener('click', e => { e.stopPropagation(); panelMenuToggle(); });
-g('pmClose').addEventListener('click',  () => { panelMenuClose(); closePanel(); });
-g('pmDone').addEventListener('click',   () => { panelMenuClose(); if (activeId) { const id = activeId; closePanel(); finishTask(id, 'panel'); } });
-g('pmDelete').addEventListener('click', () => {
-  panelMenuClose();
-  if (activeId) mmConfirm(CONFIRM_DELETE_TASK, deletePanel);
-});
-// Close menu when clicking outside
-document.addEventListener('click', e => {
-  if (!g('panelMenuWrap').contains(e.target)) panelMenuClose();
-  // Collapse expanded brick if clicking outside the brick list
-  if (expandedBrickId !== null && !e.target.closest('#pBrickList')) {
-    expandedBrickId = null;
-    const t = activeId ? byId(activeId) : null;
-    if (t) renderBrickList(t);
-  }
-});
-g('btnPanelDone').addEventListener('click', () => { if (activeId) { const id = activeId; closePanel(); finishTask(id, 'panel'); } });
-
-// Timer footer events
-// Start session → show duration picker
-g('btnPanelStart').addEventListener('click', () => {
-  pfShow('picking');
-  // Highlight last-used duration
-  document.querySelectorAll('.pf-dur').forEach(btn => {
-    btn.classList.toggle('pf-dur--last', parseInt(btn.dataset.mins) === timerSelectedMins);
-  });
-});
-// Cancel picking
-g('btnStartCancel').addEventListener('click', () => pfShow('idle'));
-// Tap a duration = start immediately
-g('pfPresets').addEventListener('click', e => {
-  const btn = e.target.closest('.pf-dur');
-  if (btn && activeId) timerStart(activeId, parseInt(btn.dataset.mins));
-});
-g('pfBtnPause').addEventListener('click', timerPauseToggle);
-g('pfBtnStop').addEventListener('click', () => timerStop(false));
 // Mini indicator
-g('hmtOpen').addEventListener('click', () => { if (timerTaskId) openPanel(timerTaskId); });
+g('hmtOpen').addEventListener('click', () => { if (timerTaskId) openTask(timerTaskId); });
 g('hmtStop').addEventListener('click', () => timerStop(false));
 g('hscBtnPause').addEventListener('click', timerPauseToggle);
-g('btnApplyScore').addEventListener('click', applyScoreEdit);
 
 } catch(err) { console.error('[MM] Listener setup failed:', err); }
 
-// ─── CAPTURE BAR ─────────────────────────────────────────────────────────────
+// ─── QUICK CAPTURE (spec §4.1) ────────────────────────────────────────────────
+// One task at a time: Enter saves it to New and goes back to where you were.
 
-// (taskInput removed — quick capture now uses openPanelCreate via shift+enter)
+const quickInput = g('quickInput');
+const typedName  = () => quickInput.value.replace(/\s+/g, ' ').trim();
 
-const quickInput  = g('quickInput');
-const captureWrap = g('captureWrap');
-
-quickInput.addEventListener('focus', ()=>captureWrap.classList.add('focused'));
-quickInput.addEventListener('blur',  ()=>captureWrap.classList.remove('focused'));
-quickInput.addEventListener('keydown', e => {
-  if (e.key!=='Enter') return; e.preventDefault();
-  if (e.shiftKey) captureRateNow(); else quickCapture();
-});
-
-// Capture popover (spec §5.4): ↵ → Inbox, ⇧↵ / "Rate now" → task panel in create mode.
-// It stays open after ↵ so several things can be captured in a row.
 function openCapture() {
   captureOpen = true;
-  g('captureRow').classList.remove('hidden');
+  hideUndoToast();
+  showPage('captureRow');
   g('btnAdd').setAttribute('aria-expanded', 'true');
-  setTimeout(() => quickInput.focus(), 30);
+  paintCapture();
+  quickInput.focus();   // straight away: phones only show the keyboard right after the tap
+  quickInput.setSelectionRange(quickInput.value.length, quickInput.value.length);
 }
 function closeCapture() {
+  if (!captureOpen) return;
   captureOpen = false;
   quickInput.blur();
-  g('captureRow').classList.add('hidden');
+  hidePage('captureRow');
   g('btnAdd').setAttribute('aria-expanded', 'false');
 }
-function captureRateNow() {
-  const n = quickInput.value.trim(); if (!n) { quickInput.focus(); return; }
-  quickInput.value = ''; closeCapture(); openPanelCreate(n);
+// The text shrinks as it gets longer; the buttons wait for a word
+function paintCapture() {
+  const empty = !typedName();
+  g('btnCaptureInbox').disabled = g('btnCaptureRate').disabled = empty;
+  const max = DESK_MQ.matches ? 56 : 48;
+  let px = max;
+  do quickInput.style.fontSize = px + 'px'; while (quickInput.scrollHeight > quickInput.clientHeight + 2 && (px -= 2) >= 22);
 }
-g('btnCaptureInbox').addEventListener('click', () => { quickCapture(); quickInput.focus(); });
-g('btnCaptureRate').addEventListener('click', captureRateNow);
-// Phone ↔ desktop: ticks, scores and badges change place
-DESK_MQ.addEventListener('change', () => { render(); fitScreen(); });
-// Click outside the popover closes it
-document.addEventListener('mousedown', e => {
-  if (captureOpen && !e.target.closest('#captureRow, #btnAdd')) closeCapture();
+function quickCapture() {
+  const name = typedName(); if (!name) return;
+  const item = { id: uid(), name, capturedAt: Date.now() };
+  inbox.push(item);
+  quickInput.value = ''; save(); renderTidy(); closeCapture();
+  g('btnAdd').focus({ preventScroll: true });
+  showUndoToast(CAP_SAVED, () => { inbox = inbox.filter(x => x.id !== item.id); save(); renderTidy(); });
+}
+function captureRateNow() {
+  const name = typedName(); if (!name) return quickInput.focus();
+  closeCapture();
+  openRate({ name });
+}
+quickInput.addEventListener('input', paintCapture);
+quickInput.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  if (e.shiftKey) captureRateNow(); else quickCapture();
 });
+g('btnCaptureInbox').addEventListener('click', quickCapture);
+g('btnCaptureRate').addEventListener('click', captureRateNow);
+g('btnCaptureClose').addEventListener('click', closeCapture);
+g('captureRow').addEventListener('mousedown', e => { if (e.target === g('captureRow')) closeCapture(); });
+// Phone: stay above the keyboard, which covers the page instead of shrinking it
+function fitCapture() {
+  const vv = window.visualViewport, box = g('captureBox'), phone = !DESK_MQ.matches && vv;
+  box.style.height = phone ? vv.height + 'px' : ''; box.style.transform = phone ? `translateY(${vv.offsetTop}px)` : '';
+  if (captureOpen) paintCapture();
+}
+window.visualViewport?.addEventListener('resize', fitCapture);
+window.visualViewport?.addEventListener('scroll', fitCapture);
+fitCapture();
+
+// Phone ↔ desktop: ticks, scores and badges change place
+DESK_MQ.addEventListener('change', () => { render(); fitScreen(); fitCapture(); });
 
 // ─── BOOT ────────────────────────────────────────────────────────────────────
 
@@ -1992,6 +1775,14 @@ put('allTitle', ALL_TITLE); put('allBackLabel', ALL_BACK); put('allTasksTitle', 
 put('hscKicker', SESSION_KICKER); put('hmtStop', SESSION_STOP); put('hmtOpen', SESSION_OPEN);
 g('btnAdd').setAttribute('aria-label', NEW_TASK);
 g('searchInput').placeholder = SEARCH_HINT;
+put('capLabel', CAP_LABEL); put('capSaveLabel', CAP_SAVE); put('btnCaptureRate', CAP_RATE);
+quickInput.placeholder = CAP_PH; g('btnCaptureClose').setAttribute('aria-label', CAP_CLOSE);
+put('btnRateSkip', RATE_SKIP); put('btnRateLetGo', LET_GO); put('btnLandOk', LAND_OK); put('btnTaskLetGo', LET_GO);
+put('taskRateTitle', TASK_RATING); put('taskNoteLabel', TASK_NOTE); put('btnPlanAdd', STEP_ADD);
+g('taskNote').placeholder = TASK_NOTE_PH;
+['btnRateBack', 'btnLandBack'].forEach(id => g(id).setAttribute('aria-label', RATE_BACK)); g('btnTaskBack').setAttribute('aria-label', TASK_BACK);
+document.querySelectorAll('[data-score-label]').forEach(el => { el.textContent = SCORE_LABEL; });
+document.querySelectorAll('[data-blueprint]').forEach(el => { el.textContent = BLUEPRINT; });
 put('reviewBackLabel', REVIEW_BACK); put('btnReviewYes', REVIEW_YES); put('finishTitle', FINISH_TITLE); put('btnFinishBack', FINISH_BACK);
 g('btnHomeSearch').setAttribute('aria-label', SEARCH_OPEN); g('btnLogo').setAttribute('aria-label', LOGO_ARIA); g('menuBtn').setAttribute('aria-label', MENU_ARIA);
 buildModes();

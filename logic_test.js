@@ -12,7 +12,7 @@ const URG_WORDS = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 `;
 
-const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isHeavy, isCantWait, withRanks, hasBlueprint, isDrifted, slipRatio, sortByMode, driftQueue, freshIdea, movedToday, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
+const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isHeavy, isCantWait, withRanks, rankOf, landing, hasBlueprint, isDrifted, slipRatio, sortByMode, driftQueue, freshIdea, movedToday, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
 const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS, uid, isUuid };')();
@@ -48,6 +48,24 @@ assert('higher importance raises score', L.calcScore(4,2,2) > L.calcScore(1,2,2)
 assert('higher urgency raises score',    L.calcScore(2,4,2) > L.calcScore(2,1,2));
 assert('minimum (1,1,1) > 0',           L.calcScore(1,1,1) > 0);
 assert('score is 0–100',                [1,2,3,4].every(i => [1,2,3,4].every(u => [1,2,3,4].every(s => { const sc=L.calcScore(i,u,s); return sc>=0 && sc<=100; }))));
+
+// ─── rankOf and landing (v27 step 2) ─────────────────────────────────────────
+console.log('\nrankOf and landing');
+{
+  const mk = (id, i, u, s, more = {}) => makeTask({ id, i, u, s, ...more });
+  const list = [mk('a',4,4,4), mk('b',3,3,3), mk('c',3,3,3), mk('d',2,2,2), mk('e',4,1,4), mk('f',4,4,4,{ done:true })];
+  assert('Someday and finished tasks are not counted', eq(L.rankOf(mk('n',4,4,3), list), { n:2, total:5 }));
+  assert('a tie shares the number',                    eq(L.rankOf(mk('n',3,3,3), list), { n:2, total:5 }));
+  assert('a saved task is not counted twice',          eq(L.rankOf(list[1], list), { n:2, total:4 }));
+  assert('alone: #1 of 1',                             eq(L.rankOf(mk('n',1,2,1), []), { n:1, total:1 }));
+  const n = mk('n',3,3,3), land = L.landing(n, list, 4);
+  assert('lands after the tasks it ties with',         land.index === 3 && land.n === 2 && land.total === 5);
+  assert('its row is marked, once',                    land.rows.length === 4 && land.rows.filter(r => r.me).length === 1);
+  assert('same number as the button',                  land.n === L.rankOf(n, list).n);
+  assert('first place shows the rows below',           eq(L.landing(mk('n',4,4,4), [list[1], list[3]], 4).rows.map(r => r.n), [1, 2, 3]));
+  const many = Array.from({ length: 22 }, (_, k) => mk('m' + k, 3, 3, 1 + k % 4)), last = L.landing(mk('n',1,2,1), many, 6);
+  assert('last place still fills the window',          last.rows.length === 6 && last.rows[5].me && last.index === 22);
+}
 
 // ─── getTier ──────────────────────────────────────────────────────────────────
 console.log('\ngetTier');
