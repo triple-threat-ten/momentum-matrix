@@ -77,6 +77,8 @@ const KNOWN_FALSE_POSITIVES = new Set([
   'btnApplyScore', 'pBrickDetailDel', 'pBrickDetailText', 'pBrickDetailTs',
   // IDs inside dynamically rendered modal content
   // "Next step" input injected by renderPlanned() (v25.6)
+  // Edit field of the Blueprint review, built by renderReview() (v27 step 1e)
+  'rvInput',
   'stepLinkCta', 'stepInputRow', 'stepInp', 'btnStepSave', 'btnStepCancel',
 ]);
 
@@ -152,6 +154,7 @@ const REMOVED_IDS = [
   'mergeModalOverlay', 'btnMergeClose', 'btnMergeConfirm', 'mergeResultName', 'mergeResultNote', 'mImp', 'mUrg', 'mSim',
   // v27 step 1 — old main screen, old header
   'hdrDate', 'hdrActive', 'btnDriftBox', 'driftBoxCount', 'driftBoxTotal', 'btnInbox', 'inboxCount', 'viewTitle', 'ctxStatus',
+  'menuSlotTop', 'menuSlotAll',
   'modeCards', 'modeBar', 'fireBanner', 'nextCards', 'listSection', 'ctxFoot', 'btnSheetSearch',
 ];
 const zombies = REMOVED_IDS.filter(id => {

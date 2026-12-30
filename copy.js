@@ -1,7 +1,7 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
 // v27 — To Be Frank. Strings follow claude/podium-v27-spec.md.
 const APP_NAME    = 'To Be Frank';
-const APP_VERSION = 'v27 preview · step 1';
+const APP_VERSION = 'v27 preview · step 1e';
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
@@ -42,9 +42,9 @@ const MOVED_TODAY  = 'Moved forward today.';
 const HEAVY_LINE   = (n) => `${n} of your top 5 are heavy.`;
 
 // ─── Number 1 ────────────────────────────────────────────────────────────────
-// Balanced: the three ratings as one sentence. Words arrive as HTML ("heavy" is bold).
+// Balanced: the three ratings as one sentence.
 const URG_SAID     = ['', 'it’s for someday', 'it can wait its turn', 'it’s coming up soon', 'it’s for today'];
-const LEAD_SAID    = (imp, simHtml, u) => `You said it’s ${imp} and ${simHtml}, and ${URG_SAID[u]}.`;
+const LEAD_SAID    = (imp, sim, u) => `You said it’s ${imp} and ${sim}, and ${URG_SAID[u]}.`;
 // In a mode: the exact label of the axis that sorts the list, then what that level means (F-014).
 const LEAD_MEANS   = (labelHtml, meaning) => `You said ${labelHtml}. ${meaning}`;
 // One sentence per level (spec §4.2). Also for the rating screen (v27 step 2).
@@ -54,6 +54,14 @@ const LEVEL_MEANS  = {
   s: ['', 'Needs a clear head and time.', 'Something to figure out first.', 'You know the first step.', 'You could start now, even tired.'],
 };
 const CANT_WAIT    = 'Can’t wait';
+const SCORE_ARIA   = (sc) => `Score ${sc}`;
+// Ties (F-017). lead: tied with number 1 · above: tied with a task on the first screen · more: tied tasks out of sight
+const TIE_LINE     = ({ lead, above, more, rows }) =>
+  lead  ? 'Same score as number 1. Your pick.' :
+  above ? `Same score as number ${above} on your first screen. Your pick.` :
+  more  ? (rows > 1 ? `Same score, and ${more} more in Everything else. Your pick.` : `Same score as ${more} more in Everything else. Your pick.`) :
+  'Same score. Your pick.';
+const NEXT_STEP    = (text) => `Next: ${text}`;
 const HERO_CTA     = 'I’m on it';
 const HERO_DONE    = 'Done';
 const PICKER_LABEL  = 'How long?';
@@ -61,6 +69,29 @@ const PICKER_CANCEL = 'Not now';
 const MARK_DONE    = 'Mark as done';
 const BRICKS_ARIA  = (n) => `${n} brick${n === 1 ? '' : 's'} on this task so far`;
 const TICKED       = (name) => `Off your mind: ${name.length > 40 ? name.slice(0, 38) + '…' : name}`;
+const LOGO_ARIA    = 'To Be Frank, back to Balanced';
+const MENU_ARIA    = 'Menu: sync, export, import, reset';
+
+// ─── Finishing a task that has a Blueprint (F-019) ───────────────────────────
+const _few         = (n) => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] || String(n);
+const REVIEW_BACK  = 'Not yet';
+const REVIEW_LINE  = (planned) => planned
+  ? `You planned ${_few(planned)} more step${planned === 1 ? '' : 's'}. Is it all done?`
+  : 'Here’s what you built. Is it all done?';
+const REVIEW_YES   = 'Yes, it’s done';
+const REVIEW_LAY   = 'Done too', REVIEW_DROP = 'Not needed', REVIEW_EDIT = 'Edit', REVIEW_SAVE = 'Save', REVIEW_CANCEL = 'Cancel';
+const REVIEW_UNLAY = 'Back to planned', REVIEW_REMOVE = 'Remove';
+const REVIEW_ADD   = 'Add something you did', REVIEW_ADD_PH = 'What else did you do?', REVIEW_ADD_BTN = 'Add';
+const REVIEW_REMOVED = 'Brick removed', REVIEW_DROPPED = 'Step removed';
+const BRICK_BLANK  = 'A brick';
+
+// ─── Finished ────────────────────────────────────────────────────────────────
+const FINISH_TITLE = 'That’s off your mind.';
+const FINISH_FACTS = (days, bricks) =>
+  (days < 1 ? 'On and off your list the same day. ' : `It was on your list for ${days === 1 ? 'one day' : `${days} days`}. `) +
+  (bricks ? `You built it in ${_few(bricks)} brick${bricks === 1 ? '' : 's'}.` : 'Done in one go.');
+const FINISH_BACK  = 'Back to your list';
+
 // Grey badge = a question that cites the user's own rating. No duration.
 const SLIP_BADGE       = (word) => `Still “${word}”?`;
 const SLIP_BADGE_TITLE = 'Rated a while ago. Open the rating';
@@ -220,7 +251,7 @@ const SYNC_STATUS = {
 const SYNC_ERROR_TOAST  = '⚠ Sync is paused. Your changes are safe on this device and will sync later.';
 const SYNC_LINK_FAILED  = '⚠ Could not send the sign-in email. Check your connection and try again.';
 const SYNC_UNAVAILABLE  = '⚠ Sync could not load. Check your connection, then reopen To Be Frank.';
-const SYNC_EXPIRED      = '⚠ You’re signed out of sync. Your changes are safe here: sign in again from the ··· menu to send them.';
+const SYNC_EXPIRED      = '⚠ You’re signed out of sync. Your changes are safe here: sign in again from the menu to send them.';
 const SYNC_SIGNIN_AGAIN = '⇅ sign in again';
 const SYNC_OTHER_ACCOUNT = (email) => `⚠ This device syncs with ${email}. Sign out first to use another account.`;
 // First opening

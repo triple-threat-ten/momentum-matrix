@@ -281,25 +281,57 @@ function deleteTask(id) {
   render();
 }
 
+function markDone(id) {
+  if (timerTaskId === id) timerStopSilent();
+  const t = byId(id);
+  commitTask(() => { t.done = true; t.doneAt = Date.now(); });
+}
+function undoDone(id) {
+  const back = byId(id); if (!back || !back.done) return;
+  commitTask(() => { back.done = false; back.doneAt = null; });
+  renderMoving();
+}
+
+// Every "done" comes through here. A task with bricks or steps shows its Blueprint first (F-019);
+// the others finish at once. from: 'list' (short message) or 'panel' (finished screen).
+function finishTask(id, from = 'list') {
+  const t = byId(id); if (!t || t.done) return;
+  if (hasBlueprint(t)) return openReview(id);
+  if (from === 'panel') { markDone(id); render(); return openFinish(id); }
+  toggleDone(id);
+}
+
 function toggleDone(id) {
   const t = byId(id); if (!t) return;
-  const wasDone = t.done;
-  commitTask(() => { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; });
-  if (!wasDone) {
-    showUndoToast(TICKED(t.name), () => {
-      const back = byId(id); if (!back || !back.done) return;
-      commitTask(() => { back.done = false; back.doneAt = null; });
-      render();
-    });
-    // Task just marked done — animate its row out, then re-rank
-    const els = document.querySelectorAll(`#home [data-task-id="${id}"], #allScreen [data-task-id="${id}"]`);
-    if (els.length) {
-      els.forEach(el => { el.style.animation = 'doneOut .3s ease forwards'; el.style.pointerEvents = 'none'; });
-      setTimeout(render, 300);
-      return;
-    }
-  }
+  if (t.done) return undoDone(id);
+  // The finished task shows its tick and leaves; only then does the list close the gap (F-020)
+  const els = document.querySelectorAll(`#home [data-task-id="${id}"], #allScreen [data-task-id="${id}"]`);
+  markDone(id);
+  showUndoToast(TICKED(t.name), () => undoDone(id));
+  if (!els.length || CALM_MQ.matches) return render();
+  els.forEach(el => el.classList.add('is-leaving'));
+  setTimeout(renderMoving, 620);
+}
+
+// Re-render, then let every task slide from its old place to the new one, slowly enough to be followed.
+const CALM_MQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+const MOVE_MS = 700;
+function renderMoving() {
+  const items = () => [...document.querySelectorAll('#home [data-task-id], #allScreen [data-task-id]')].filter(el => el.offsetParent);
+  const key = el => (el.closest('#allScreen') ? 'all ' : 'home ') + el.dataset.taskId;
+  const before = new Map(items().map(el => [key(el), { top: el.getBoundingClientRect().top, lead: el.classList.contains('lead') }]));
   render();
+  if (CALM_MQ.matches) return;
+  items().forEach(el => {
+    const was = before.get(key(el)), is = el.getBoundingClientRect(), lead = el.classList.contains('lead');
+    const appears = !was || was.lead !== lead;   // new in the five, or changed place with number 1
+    const dy = was ? was.top - is.top : 0;
+    if (!appears && Math.abs(dy) < 1) return;
+    el.animate(appears
+      ? [{ opacity:0, transform:'translateY(28px)' }, { opacity:1, transform:'none' }]
+      : [{ transform:`translateY(${dy}px)` }, { transform:'none' }],
+      { duration:MOVE_MS, easing:'cubic-bezier(.3,.7,.2,1)' });
+  });
 }
 
 function applyNewScore(id, i, u, s) {
@@ -909,7 +941,7 @@ function openDoneModal() {
   openModal('doneModalOverlay');
 }
 
-function reopenFromDone(id) { toggleDone(id); closeDoneModal(); }
+function reopenFromDone(id) { undoDone(id); closeDoneModal(); }
 function closeDoneModal()   { closeModal('doneModalOverlay'); doneModalOpen = false; }
 function maybeDoneClose(e)  { if (e.target === g('doneModalOverlay')) closeDoneModal(); }
 
@@ -1093,6 +1125,7 @@ function dbRate(id, u) {
 
 function dbDone(id) {
   const t = byId(id); if (!t) return;
+  if (hasBlueprint(t)) return openReview(id, () => dbAfterAnswer(id));
   commitTask(() => { t.done = true; t.doneAt = Date.now(); });
   if (timerTaskId === id) timerStopSilent();
   dbAfterAnswer(id);
@@ -1228,6 +1261,7 @@ function render() {
   renderTidy();
   renderMain();
   if (activeId && byId(activeId)) renderPanelContent(activeId);
+  if (reviewId) renderReview();
 }
 
 // ─── HOME (v27 spec §3) ──────────────────────────────────────────────────────
@@ -1273,18 +1307,15 @@ function slipLevel(t) {
 function wordsHtml(t) {
   const active = MODE_AXIS[currentMode];
   const words = [['i', IMP_WORDS[t.i]], ['u', URG_WORDS[t.u]], ['s', SIM_WORDS[t.s]]];
-  const heavy = k => k === 's' && isHeavy(t);
-  if (!active) {
-    return words.map(([k, w], n) => { const x = n ? w.toLowerCase() : w; return heavy(k) ? `<b>${x}</b>` : x; }).join(', ');
-  }
-  return words.map(([k, w]) => `<span class="word${k === active ? ' is-on' : heavy(k) ? ' is-heavy' : ''}">${w}</span>`).join(' ');
+  if (!active) return words.map(([, w], n) => n ? w.toLowerCase() : w).join(', ');
+  return words.map(([k, w]) => `<span class="word${k === active ? ' is-on' : ''}">${w}</span>`).join(' ');
 }
 
 function saidHtml(t) {
   const imp = IMP_WORDS[t.i].toLowerCase(), urg = URG_WORDS[t.u].toLowerCase(), sim = SIM_WORDS[t.s].toLowerCase();
   const axis = MODE_AXIS[currentMode];
   if (axis) return LEAD_MEANS(`<span class="said-on">${{ i: imp, u: urg, s: sim }[axis]}</span>`, LEVEL_MEANS[axis][t[axis]]);
-  return LEAD_SAID(imp, isHeavy(t) ? `<b>${sim}</b>` : sim, t.u);
+  return LEAD_SAID(imp, sim, t.u);
 }
 
 // Desktop: the badge opens the rating. Phone: the whole row opens the task, so it is only a label.
@@ -1313,11 +1344,28 @@ function renderModes() {
   document.querySelectorAll('.mode-btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === currentMode));
 }
 
-// "Can't wait": a task scoring 78 or more that isn't among the visible ones. It never moves the list.
+// "Can't wait": a task rated Critical and Now that isn't among the visible ones. It never moves the list.
 function renderCantWait(hiddenTasks) {
-  const t = hiddenTasks.filter(x => x.tier?.key === 'fire').sort((a, b) => b.sc - a.sc)[0];
+  const t = hiddenTasks.filter(isCantWait).sort((a, b) => b.sc - a.sc)[0];
   g('cantWait').innerHTML = t
     ? `<button class="cant-wait" data-action="open-panel" data-id="${t.id}"><b>${CANT_WAIT}</b><span>${esc(t.name)}</span></button>` : '';
+}
+
+const scoreHtml = (t, cls) => `<span class="${cls}" aria-label="${SCORE_ARIA(t.sc)}">${t.sc}</span>`;
+
+// Desktop: the Blueprint sits at the foot of number 1, steps above, bricks below. Pressing it opens the task.
+const WALL_MAX = 3;
+function blueprintHtml(t) {
+  const planned = t.planned || [], bricks = t.bricks || [];
+  if (!planned.length && !bricks.length) return '';
+  const cell = (text, cls) => `<span class="${cls}">${esc(text || BRICK_BLANK)}</span>`;
+  const plus = n => n > 0 ? [`<span class="bp-more">+${n}</span>`] : [];
+  const top = [...planned.slice(0, WALL_MAX).map(p => cell(p.text, 'bp-plan')), ...plus(planned.length - WALL_MAX)];
+  const low = [...plus(bricks.length - WALL_MAX), ...bricks.slice(-WALL_MAX).map(b => cell(b.text, 'bp-laid'))];
+  return `<button class="lead-plan" data-action="open-panel" data-id="${t.id}">
+    ${planned.length ? `<span class="bp-next">${esc(NEXT_STEP(planned[0].text))}</span><span class="bp-row">${top.join('')}</span>` : ''}
+    ${bricks.length ? `<span class="bp-row">${low.join('')}</span>` : ''}
+  </button>`;
 }
 
 function leadHtml(t) {
@@ -1332,14 +1380,14 @@ function leadHtml(t) {
          <button class="lead-go" data-action="hero-start" data-id="${t.id}">${HERO_CTA}</button>
          ${DESK_MQ.matches ? `<button class="lead-alt" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE}: ${esc(t.name)}">${TICK_SVG}${HERO_DONE}</button>` : ''}
        </div>`;
-  return `<section class="lead${isHeavy(t) ? ' is-heavy' : ''}" data-task-id="${t.id}">
+  return `<section class="lead" data-task-id="${t.id}">
     <div class="lead-body">
-      <h1 class="lead-name"><button data-action="open-panel" data-id="${t.id}">${esc(t.name)}</button></h1>
+      <div class="lead-head"><h1 class="lead-name"><button data-action="open-panel" data-id="${t.id}">${esc(t.name)}</button></h1>${scoreHtml(t, 'lead-score')}</div>
       ${movedToday(t) ? `<p class="lead-moved">${MOVED_TODAY}</p>` : ''}
       <p class="lead-said">${saidHtml(t)}${slipBadgeHtml(t)}</p>
       ${actions}
     </div>
-    ${bricks.length ? `<div class="lead-bricks" role="img" aria-label="${BRICKS_ARIA(bricks.length)}">${
+    ${DESK_MQ.matches ? blueprintHtml(t) : bricks.length ? `<div class="lead-bricks" role="img" aria-label="${BRICKS_ARIA(bricks.length)}">${
       bricks.slice(-24).map((_, k) => `<i style="width:${BRICK_W[k % BRICK_W.length]}px"></i>`).join('')}</div>` : ''}
   </section>`;
 }
@@ -1355,19 +1403,36 @@ function emptyHtml() {
 }
 
 function rowHtml(t, n) {
-  return `<div class="row${isHeavy(t) ? ' is-heavy' : ''}" data-task-id="${t.id}">
+  return `<div class="row" data-task-id="${t.id}">
     <span class="row-n">${n}</span>
     <div class="row-body">
       <button class="row-name" data-action="open-panel" data-id="${t.id}"><span>${esc(t.name)}</span></button>
-      <span class="row-words">${wordsHtml(t)}</span>${slipBadgeHtml(t)}
+      <span class="row-words">${DESK_MQ.matches ? '' : scoreHtml(t, 'row-score') + ' '}${wordsHtml(t)}</span>${slipBadgeHtml(t)}
     </div>
+    ${DESK_MQ.matches ? scoreHtml(t, 'row-score') : ''}
     ${tickHtml(t)}
   </div>`;
 }
 
+// Rows, with tied ones grouped under one line (F-017). where: 'home' or 'all'
+function rowsHtml(list, where, leadRank) {
+  let html = '';
+  for (let k = 0; k < list.length;) {
+    const { n, size } = list[k];
+    let end = k; while (end < list.length && list[end].n === n) end++;
+    const part = list.slice(k, end), rows = part.map(x => rowHtml(x.t, x.n)).join('');
+    k = end;
+    if (size === 1) { html += rows; continue; }
+    const lead = where === 'home' && n === leadRank, out = size - part.length - (lead ? 1 : 0);
+    const line = TIE_LINE({ lead, above: where === 'all' && out ? n : 0, more: where === 'home' ? out : 0, rows: part.length });
+    html += `<section class="tie" style="--rows:${part.length}"><p class="tie-line">${line}</p>${rows}</section>`;
+  }
+  return html;
+}
+
 function renderMain() { keepFocus(_renderMain); }
 function _renderMain() {
-  const ranked  = sortByMode(listTasks(), currentMode).map((t, k) => ({ t, n: k + 1 }));
+  const ranked  = withRanks(sortByMode(listTasks(), currentMode), currentMode);
   const running = timerTaskId !== null;
   // While a session runs, its task takes number 1's place; the others keep their own number
   const leadId = running ? timerTaskId : ranked[0]?.t.id;
@@ -1380,7 +1445,7 @@ function _renderMain() {
   renderModes();
   renderCantWait(further.map(x => x.t));
   g('heroSlot').innerHTML = running ? '' : ranked.length ? leadHtml(ranked[0].t) : emptyHtml();
-  g('homeRows').innerHTML = rest.map(x => rowHtml(x.t, x.n)).join('');
+  g('homeRows').innerHTML = rowsHtml(rest, 'home', ranked.find(x => x.t.id === leadId)?.n);
 
   const heavies = [lead, ...rest.map(x => x.t)].filter(t => t && isHeavy(t)).length;
   const line = [ranked.length ? MODE_UI[currentMode].order : '', heavies >= 3 ? HEAVY_LINE(heavies) : ''].filter(Boolean).join(' ');
@@ -1406,19 +1471,15 @@ function fitLead() {
     return el.scrollWidth <= el.clientWidth && el.offsetHeight <= maxH && (!desk || roomLeft() >= 0);
   };
   el.style.overflowWrap = 'normal';
-  let lo = desk ? 28 : 20, hi = session ? (desk ? 72 : 36) : (desk ? 112 : 50);
+  let lo = desk ? 28 : 20, hi = session ? (desk ? 60 : 36) : (desk ? 76 : 46);
   if (!fits(hi)) {
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
     if (!fits(lo)) el.style.overflowWrap = 'anywhere';
   }
 }
 
-// A big monitor enlarges everything by a quarter at most; the rest becomes margin.
-function fitScreen() {
-  const k = DESK_MQ.matches ? Math.max(1, Math.min(1.25, innerWidth / 1440, innerHeight / 900)) : 1;
-  document.documentElement.style.setProperty('--k', k.toFixed(3));
-  fitLead();
-}
+// Same size on every monitor (F-015): a bigger window only gives more margin.
+function fitScreen() { fitLead(); }
 
 // ─── TIDY UP ─────────────────────────────────────────────────────────────────
 // One door for what waits: New (captured, not rated) and A fresh look. The screens behind it
@@ -1466,7 +1527,7 @@ function closeAll() {
 function renderAll(further, ideas) {
   const nDone = tasks.filter(t => t.done).length;
   g('allOrder').textContent = MODE_UI[currentMode].order;
-  g('allTasks').innerHTML = further.length ? further.map(x => rowHtml(x.t, x.n)).join('') : `<p class="all-none">${ALL_NO_TASKS}</p>`;
+  g('allTasks').innerHTML = further.length ? rowsHtml(further, 'all') : `<p class="all-none">${ALL_NO_TASKS}</p>`;
   g('allIdeasTitle').textContent = ALL_IDEAS(ideas.length);
   g('allIdeas').innerHTML = ideas.length ? ideas.map(t =>
     `<button class="idea" data-action="open-panel" data-id="${t.id}" data-task-id="${t.id}">${esc(t.name)}</button>`).join('') : `<p class="all-none">${ALL_NO_IDEAS}</p>`;
@@ -1474,17 +1535,158 @@ function renderAll(further, ideas) {
   g('btnAllDone').classList.toggle('hidden', !nDone);
 }
 
-// ─── MENU (···) ──────────────────────────────────────────────────────────────
-// One menu, two places: next to Tidy up on desktop, at the very bottom of Everything else on the phone.
+// ─── MENU ────────────────────────────────────────────────────────────────────
 
 const menuEl = document.querySelector('.hdr-more');
-function placeMenu() {
-  const slot = g(DESK_MQ.matches ? 'menuSlotTop' : 'menuSlotAll');
-  if (menuEl.parentNode !== slot) { menuEl.open = false; slot.append(menuEl); }
+function openMenu() { closeAll(); menuEl.open = true; }
+
+// ─── FINISHING A TASK (F-019, spec §6.4) ─────────────────────────────────────
+// Review: the Blueprint, to confirm or correct. Every correction is saved at once, so "Not yet" loses nothing.
+// Finished: "That's off your mind." on a wall of bricks.
+
+let reviewId = null, reviewAfter = null, reviewEdit = null;   // reviewEdit: id of the item being edited, or 'add'
+let finishId = null, finishAfter = null;
+const fullScreenOpen = () => reviewId !== null || finishId !== null;
+
+function setBehind(off) {
+  g('home').inert = off || allIsOpen() || !g('welcome').classList.contains('hidden');
+  g('allScreen').inert = off; g('driftBoxOverlay').inert = off;
 }
-function openMenu() {
-  if (!DESK_MQ.matches) openAll();
-  menuEl.open = true;
+
+function openReview(id, after = null) {
+  reviewId = id; reviewAfter = after; reviewEdit = null;
+  closeCapture(); hideUndoToast();
+  g('reviewScreen').classList.remove('hidden');
+  setBehind(true);
+  renderReview();
+  g('reviewScreen').scrollTop = 0;
+  g('btnReviewYes').focus({ preventScroll: true });
+}
+function closeReview() {
+  if (reviewId === null) return;
+  reviewId = reviewAfter = reviewEdit = null;
+  g('reviewScreen').classList.add('hidden');
+  setBehind(false);
+  renderMain();
+}
+
+function reviewItemHtml(x, kind) {
+  const act = (a, label, cls = '') => `<button class="rv-btn ${cls}" data-action="${a}" data-id="${esc(x.id)}">${label}</button>`;
+  if (reviewEdit === String(x.id)) {
+    return `<div class="rv rv-${kind} is-editing">
+      <input class="rv-input" id="rvInput" type="text" maxlength="200" value="${esc(x.text || '')}" aria-label="${REVIEW_EDIT}">
+      <span class="rv-acts">${act('rv-save', REVIEW_SAVE, 'is-main')}${kind === 'laid' ? act('rv-unlay', REVIEW_UNLAY) + act('rv-remove', REVIEW_REMOVE) : ''}${act('rv-cancel', REVIEW_CANCEL)}</span>
+    </div>`;
+  }
+  return `<div class="rv rv-${kind}"><span class="rv-text">${esc(x.text || BRICK_BLANK)}</span>
+    <span class="rv-acts">${kind === 'plan'
+      ? act('rv-drop', REVIEW_DROP) + act('rv-edit', REVIEW_EDIT) + act('rv-lay', REVIEW_LAY, 'is-main')
+      : act('rv-edit', REVIEW_EDIT)}</span></div>`;
+}
+
+function renderReview() {
+  const t = byId(reviewId);
+  if (!t || t.done) return closeReview();          // finished or removed on another device
+  if (document.activeElement?.id === 'rvInput') return;   // don't redraw under the user's fingers
+  g('reviewName').textContent = t.name;
+  g('reviewLine').textContent = REVIEW_LINE(t.planned.length);
+  // One wall: next step just above the last brick laid, oldest brick at the bottom
+  g('reviewWall').innerHTML = (reviewEdit === 'add'
+      ? `<div class="rv rv-plan is-editing"><input class="rv-input" id="rvInput" type="text" maxlength="200" placeholder="${REVIEW_ADD_PH}" aria-label="${REVIEW_ADD_PH}">
+         <span class="rv-acts"><button class="rv-btn is-main" data-action="rv-save">${REVIEW_ADD_BTN}</button><button class="rv-btn" data-action="rv-cancel">${REVIEW_CANCEL}</button></span></div>`
+      : `<button class="rv-add" data-action="rv-add">${REVIEW_ADD}</button>`)
+    + [...t.planned].reverse().map(p => reviewItemHtml(p, 'plan')).join('')
+    + [...t.bricks].reverse().map(b => reviewItemHtml(b, 'laid')).join('');
+}
+function redrawReview(focusInput) {
+  document.activeElement?.blur?.();
+  renderReview();
+  const el = focusInput ? g('rvInput') : null;
+  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  else if (reviewId !== null) g('btnReviewYes').focus({ preventScroll: true });
+}
+
+function reviewAct(action, id) {
+  const t = byId(reviewId); if (!t) return;
+  const taskId = t.id, same = x => String(x.id) === String(id);
+  const newBrick = text => ({ id: Date.now() + Math.random(), text, ts: Date.now() });
+  const input = g('rvInput'), typed = input ? input.value.trim() : '';
+  const keep = { bricks: [...t.bricks], planned: [...t.planned] };
+  const undoable = msg => showUndoToast(msg, () => {
+    const x = byId(taskId); if (!x) return;
+    commitTask(() => Object.assign(x, keep)); render();
+  });
+  if (action === 'rv-edit') { reviewEdit = String(id); return redrawReview(true); }
+  if (action === 'rv-add')  { reviewEdit = 'add';      return redrawReview(true); }
+  if (action === 'rv-save') {
+    if (reviewEdit === 'add') { if (typed) commitTask(() => t.bricks.push(newBrick(typed))); }
+    else if (typed) commitTask(() => {   // an edited brick keeps its date; empty text keeps the old one
+      const change = x => String(x.id) === reviewEdit ? { ...x, text: typed } : x;
+      t.bricks = t.bricks.map(change); t.planned = t.planned.map(change);
+    });
+  }
+  if (action === 'rv-lay') commitTask(() => {
+    const p = t.planned.find(same); if (!p) return;
+    t.planned = t.planned.filter(x => !same(x)); t.bricks.push(newBrick(p.text));
+  });
+  if (action === 'rv-unlay') commitTask(() => {   // becomes the next step again
+    const b = t.bricks.find(same); if (!b) return;
+    t.bricks = t.bricks.filter(x => !same(x)); t.planned = [{ id: b.id, text: typed || b.text || BRICK_BLANK }, ...t.planned];
+  });
+  if (action === 'rv-drop')   { commitTask(() => { t.planned = t.planned.filter(x => !same(x)); }); undoable(REVIEW_DROPPED); }
+  if (action === 'rv-remove') { commitTask(() => { t.bricks  = t.bricks.filter(x => !same(x)); });  undoable(REVIEW_REMOVED); }
+  reviewEdit = null;
+  redrawReview();
+}
+
+function confirmReview() {
+  const id = reviewId, after = reviewAfter; if (!byId(id)) return closeReview();
+  if (g('rvInput')?.value.trim()) reviewAct('rv-save');   // a correction still being typed is kept
+  markDone(id);
+  closeReview();
+  openFinish(id, after);
+}
+
+// The wall is decoration: the mode's colour, its tint, and a few bricks of the three axes
+const WALL_COLORS = ['--m-tint', '--teal', '--m-bg', '--orange', '--m-bg', '--m-bg', '--lime', '--m-tint', '--m-bg', '--m-bg', '--orange', '--teal', '--m-bg'];
+const WALL_WIDTHS = [118, 194, 156, 96, 142, 118, 224, 128, 172];
+function wallHtml(rows, fromBlock) {
+  const unit = DESK_MQ.matches ? 1.25 : .8;
+  let c = 0, html = '';
+  for (let r = 0; r < rows; r++) {
+    let x = -((r * 57) % 90) * unit, cells = '';
+    for (let k = 0; x < innerWidth; k++, c++) {
+      const w = WALL_WIDTHS[(k + r * 4) % WALL_WIDTHS.length] * unit;
+      cells += `<i style="width:${w.toFixed()}px;background:var(${WALL_COLORS[c % WALL_COLORS.length]});animation-delay:${((fromBlock ? rows - 1 - r : 0) * 70 + (k * 47) % 160 + 120)}ms"></i>`;
+      x += w + 4;
+    }
+    html += `<div style="margin-left:${-((r * 57) % 90) * unit}px">${cells}</div>`;
+  }
+  return html;
+}
+
+function openFinish(id, after = null) {
+  const t = byId(id); if (!t) return;
+  finishId = id; finishAfter = after;
+  hideUndoToast();
+  g('finishName').textContent  = t.name;
+  g('finishFacts').textContent = FINISH_FACTS(Math.floor((t.doneAt - t.createdAt) / DAY_MS), t.bricks.length);
+  g('finishWallTop').innerHTML = wallHtml(Math.ceil(innerHeight / (DESK_MQ.matches ? 76 : 52)), true);
+  g('finishWallLow').innerHTML = wallHtml(1, false);
+  g('finishScreen').classList.remove('hidden');
+  setBehind(true);
+  g('btnFinishBack').focus({ preventScroll: true });
+}
+function closeFinish() {
+  if (finishId === null) return;
+  const id = finishId, after = finishAfter, t = byId(id);
+  finishId = finishAfter = null;
+  g('finishScreen').classList.add('hidden');
+  setBehind(false);
+  render();
+  if (after) after();
+  else document.querySelector('#home .lead-go')?.focus({ preventScroll: true });
+  if (t?.done) showUndoToast(TICKED(t.name), () => undoDone(id));
 }
 
 // ─── DELEGATED EVENT DISPATCHER ─────────────────────────────────────────────
@@ -1498,7 +1700,9 @@ document.addEventListener('click', e => {
   const id     = el.dataset.id !== undefined ? el.dataset.id : null;   // ids are uuid strings since v26.2
   switch (action) {
     case 'open-panel':       e.stopPropagation(); openPanel(id);            break;
-    case 'toggle-done':      e.stopPropagation(); toggleDone(id);           break;
+    case 'toggle-done':      e.stopPropagation(); finishTask(id);           break;
+    case 'rv-edit': case 'rv-add': case 'rv-save': case 'rv-cancel': case 'rv-lay': case 'rv-unlay': case 'rv-drop': case 'rv-remove':
+      e.stopPropagation(); reviewAct(action, id); break;
     case 'open-triage-for':      openTriageFor(id);                             break;
     case 'triage-panel-skip':    panelTriageSkip();                             break;
     case 'triage-panel-delete':  panelTriageDelete();                           break;
@@ -1591,7 +1795,10 @@ function _doSearch() {
 
 document.addEventListener('keydown', e => {
   const inInput=['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
+  if (e.key==='Enter' && document.activeElement.id === 'rvInput') { e.preventDefault(); reviewAct('rv-save'); return; }
   if (e.key==='Escape') {
+    if (finishId !== null) { closeFinish(); return; }
+    if (reviewId !== null) { if (reviewEdit) reviewAct('rv-cancel'); else closeReview(); return; }
     // Overlay-level Escape is handled by capture-phase listeners on each overlay.
     // This fallback covers non-overlay layers only.
     if (driftBoxIsOpen()) { closeDriftBox(); return; }
@@ -1601,7 +1808,7 @@ document.addEventListener('keydown', e => {
     if (allIsOpen()) { closeAll(); return; }
     quickInput.blur(); return;
   }
-  if (inInput || !g('welcome').classList.contains('hidden')) return;
+  if (inInput || fullScreenOpen() || !g('welcome').classList.contains('hidden')) return;
   if ((e.key==='n'||e.key==='N')&&!activeId&&!doneModalOpen&&!trophyTaskId) {
     e.preventDefault();
     openCapture();
@@ -1623,6 +1830,11 @@ onEscapeCapture('overlay',           closePanel);
 
 // Header
 g('btnSearch').addEventListener('click', openSearch);
+g('btnHomeSearch').addEventListener('click', openSearch);
+g('btnLogo').addEventListener('click', () => setMode('balanced'));
+g('btnReviewBack').addEventListener('click', closeReview);
+g('btnReviewYes').addEventListener('click', confirmReview);
+g('btnFinishBack').addEventListener('click', closeFinish);
 g('btnExport').addEventListener('click', exportData);
 g('btnReset').addEventListener('click', () => { mmConfirm(RESET_CONFIRM, clearSave); });
 g('importInput').addEventListener('change', importData);
@@ -1638,11 +1850,8 @@ g('btnAllDone').addEventListener('click', openDoneModal);
 // A click elsewhere closes what is open in the top bar
 document.addEventListener('click', e => {
   if (!e.target.closest('.tidy')) closeTidy();
-  if (DESK_MQ.matches && menuEl.open && !e.target.closest('.hdr-more, .confirm-overlay')) menuEl.open = false;
+  if (menuEl.open && !e.target.closest('.hdr-more, .confirm-overlay')) menuEl.open = false;
 });
-// On the phone the menu opens downward at the very bottom: bring it into view
-menuEl.addEventListener('toggle', () => { if (menuEl.open && !DESK_MQ.matches) menuEl.scrollIntoView({ block: 'end' }); });
-
 // Drift box panel + undo toast
 g('driftBoxOverlay').addEventListener('click', maybeCloseDriftBox);
 g('btnDriftBoxClose').addEventListener('click', closeDriftBox);
@@ -1681,7 +1890,7 @@ function panelMenuToggle() {
 }
 g('btnPanelMenu').addEventListener('click', e => { e.stopPropagation(); panelMenuToggle(); });
 g('pmClose').addEventListener('click',  () => { panelMenuClose(); closePanel(); });
-g('pmDone').addEventListener('click',   () => { panelMenuClose(); if (activeId) { toggleDone(activeId); closePanel(); } });
+g('pmDone').addEventListener('click',   () => { panelMenuClose(); if (activeId) { const id = activeId; closePanel(); finishTask(id, 'panel'); } });
 g('pmDelete').addEventListener('click', () => {
   panelMenuClose();
   if (activeId) mmConfirm(CONFIRM_DELETE_TASK, deletePanel);
@@ -1696,7 +1905,7 @@ document.addEventListener('click', e => {
     if (t) renderBrickList(t);
   }
 });
-g('btnPanelDone').addEventListener('click', () => { if (activeId) { toggleDone(activeId); closePanel(); } });
+g('btnPanelDone').addEventListener('click', () => { if (activeId) { const id = activeId; closePanel(); finishTask(id, 'panel'); } });
 
 // Timer footer events
 // Start session → show duration picker
@@ -1758,8 +1967,8 @@ function captureRateNow() {
 }
 g('btnCaptureInbox').addEventListener('click', () => { quickCapture(); quickInput.focus(); });
 g('btnCaptureRate').addEventListener('click', captureRateNow);
-// Phone ↔ desktop: ticks, badges and the menu change place
-DESK_MQ.addEventListener('change', () => { placeMenu(); render(); fitScreen(); });
+// Phone ↔ desktop: ticks, scores and badges change place
+DESK_MQ.addEventListener('change', () => { render(); fitScreen(); });
 // Click outside the popover closes it
 document.addEventListener('mousedown', e => {
   if (captureOpen && !e.target.closest('#captureRow, #btnAdd')) closeCapture();
@@ -1774,9 +1983,13 @@ put('allTitle', ALL_TITLE); put('allBackLabel', ALL_BACK); put('allTasksTitle', 
 put('hscKicker', SESSION_KICKER); put('hmtStop', SESSION_STOP); put('hmtOpen', SESSION_OPEN);
 g('btnAdd').setAttribute('aria-label', NEW_TASK);
 g('searchInput').placeholder = SEARCH_HINT;
-buildModes(); placeMenu();
+put('reviewBackLabel', REVIEW_BACK); put('btnReviewYes', REVIEW_YES); put('finishTitle', FINISH_TITLE); put('btnFinishBack', FINISH_BACK);
+g('btnHomeSearch').setAttribute('aria-label', SEARCH_OPEN); g('btnLogo').setAttribute('aria-label', LOGO_ARIA); g('menuBtn').setAttribute('aria-label', MENU_ARIA);
+buildModes();
 window.addEventListener('resize', fitScreen);
 document.fonts.ready.then(fitScreen);
+// The account line or Can't wait can appear later and take some of number 1's room
+new ResizeObserver(() => { if (DESK_MQ.matches) fitLead(); }).observe(g('heroSlot'));
 // "Moved forward today." stops at midnight, and ratings pass their horizon, even if the app stays open
 let shownDay = new Date().toDateString();
 setInterval(() => { const d = new Date().toDateString(); if (d !== shownDay) { shownDay = d; render(); } }, 30000);

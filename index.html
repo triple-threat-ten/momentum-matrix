@@ -17,9 +17,10 @@
 <div class="home" id="home">
   <header>
     <div class="hd">
-      <span class="logo" role="img" aria-label="To Be Frank">TBF<i></i></span>
+      <button class="logo" id="btnLogo">TBF<i></i></button>
       <nav class="modes modes-top" data-modes aria-label="What are you up for"></nav>
       <span class="hd-gap"></span>
+      <button class="hd-ico" id="btnHomeSearch"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5L20 20"/></svg></button>
       <div class="tidy">
         <button class="tidy-btn" id="btnTidy" aria-expanded="false"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11L5 2h12l3 9v7H2zM2 11h5l1.5 3h5l1.5-3h5"/></svg><span class="tidy-label" id="tidyLabel"></span><span class="tidy-n hidden" id="tidyCount">0</span></button>
         <div class="tidy-pop hidden" id="tidyPop">
@@ -28,10 +29,8 @@
         </div>
       </div>
       <button class="add-btn" id="btnAdd" aria-label="New task" aria-expanded="false"><span class="add-label" id="addLabel"></span><kbd aria-hidden="true">N</kbd><svg width="24" height="24" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M10 2v16M2 10h16"/></svg></button>
-      <!-- The menu sits here on desktop, and at the bottom of Everything else on the phone (placeMenu in app.js) -->
-      <div id="menuSlotTop">
       <details class="hdr-more">
-        <summary aria-label="Menu: sync, export, import, reset">···</summary>
+        <summary id="menuBtn"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2 5h18M2 11h18M2 17h18"/></svg></summary>
         <div class="hdr-more-menu">
           <!-- v26.2 sync — wired by sync.js; labels filled from copy.js -->
           <div class="sync-block" id="syncBlock">
@@ -61,7 +60,6 @@
           <p class="app-version" id="appVersion"></p>
         </div>
       </details>
-      </div>
     </div>
 
   </header>
@@ -118,7 +116,7 @@
       </div>
     </div>
 
-  <!-- EVERYTHING ELSE — from number 6 down, ideas, finished tasks, menu on the phone (basic version; v27 step 4 completes it) -->
+  <!-- EVERYTHING ELSE — from number 6 down, ideas, finished tasks (basic version; v27 step 4 completes it) -->
   <section class="all hidden" id="allScreen" role="dialog" aria-modal="true" aria-labelledby="allTitle">
     <div class="all-in">
       <div class="all-top">
@@ -138,9 +136,32 @@
       </div>
       <div class="all-foot">
         <button class="all-done hidden" id="btnAllDone"></button>
-        <div id="menuSlotAll"></div>
       </div>
     </div>
+  </section>
+
+  <!-- FINISHING — a task with bricks or steps shows its Blueprint first (F-019) -->
+  <section class="review hidden" id="reviewScreen" role="dialog" aria-modal="true" aria-labelledby="reviewName">
+    <div class="review-in">
+      <button class="all-back" id="btnReviewBack"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8M2 10h18"/></svg><span id="reviewBackLabel"></span></button>
+      <div class="review-cols">
+        <div class="review-head"><h1 class="review-name" id="reviewName"></h1><p class="review-line" id="reviewLine" aria-live="polite"></p></div>
+        <div class="review-wall" id="reviewWall"></div>
+        <div class="review-go"><button id="btnReviewYes"></button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FINISHED — "That's off your mind." (spec 6.4) -->
+  <section class="finish hidden" id="finishScreen" role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+    <div class="finish-wall" id="finishWallTop" aria-hidden="true"></div>
+    <div class="finish-block"><div class="finish-in">
+      <p class="finish-name" id="finishName"></p>
+      <h1 class="finish-title" id="finishTitle"></h1>
+      <p class="finish-facts" id="finishFacts"></p>
+    </div></div>
+    <div class="finish-wall finish-wall-low" id="finishWallLow" aria-hidden="true"></div>
+    <button class="finish-back" id="btnFinishBack"></button>
   </section>
 
   <!-- Confirm modal (replaces native confirm() dialogs) -->

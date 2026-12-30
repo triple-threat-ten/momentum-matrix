@@ -20,8 +20,12 @@ function getTier(sc)        { return TIERS.find(t => sc >= t.min); }
 
 // ─── v26 CONTEXTS MODEL ──────────────────────────────────────────────────────
 
-// Heavy = Simplicity at its lowest. Bolder letters in the lists; Tricky doesn't count (v27 §2.4).
+// Heavy = Simplicity at its lowest. Only counted for the line above the list; Tricky doesn't count (v27 §2.4).
 function isHeavy(t) { return t.s === 1; }
+
+// "Can't wait" = rated Critical and Now, whatever the Simplicity (F-016). It looks at the two ratings,
+// not at the score: a heavy task can never score more than 63.
+function isCantWait(t) { return !t.done && t.i === 4 && t.u === 4; }
 
 // Rated Someday: an idea. Lives in Everything else, never in the ranked list (v27 §8).
 function isDrifted(t) { return !t.done && t.u === 1; }
@@ -42,14 +46,14 @@ function slipRatio(t, now = Date.now()) {
 // decide which tasks belong in the list (not done, not drifted). Unknown mode → Balanced.
 //   balanced: Matter ↓
 //   quick:    Simplicity ↓ · Matter ↓
-//   zone:     Urgency ↓ · Slip ratio ↓ (most overdue first) · Matter ↓
+//   zone:     Urgency ↓ · Overdue ↓ (most overdue first; tasks within their horizon are equal) · Matter ↓
 //   focus:    Importance ↓ · Matter ↓
 // Full ties keep input order (Array.prototype.sort is stable).
 function sortByMode(tasks, mode, now = Date.now()) {
   const matter = t => t.sc;
   const keys = {
     quick: [t => t.s, matter],
-    zone:  [t => t.u, t => slipRatio(t, now), matter],
+    zone:  [t => t.u, t => { const r = slipRatio(t, now) ?? 0; return r > 1 ? r : 0; }, matter],
     focus: [t => t.i, matter],
   }[mode] || [matter];
   return [...tasks].sort((a, b) => {
@@ -60,6 +64,24 @@ function sortByMode(tasks, mode, now = Date.now()) {
     return 0;
   });
 }
+
+// Ties (F-017): neighbours the app has no reason to separate share one number, like in sports: 2, 2, 2, 5.
+// Same score and, in a mode, same level on the axis that sorts the list; in Stay ahead, an overdue task is
+// ahead for a reason, so it is never tied. Takes a ranked list, returns [{ t, n, size }].
+function withRanks(ranked, mode, now = Date.now()) {
+  const axis = { quick:'s', zone:'u', focus:'i' }[mode];
+  const tied = (a, b) => a.sc === b.sc && (!axis || a[axis] === b[axis]) &&
+    (mode !== 'zone' || ((slipRatio(a, now) ?? 0) <= 1 && (slipRatio(b, now) ?? 0) <= 1));
+  const out = ranked.map((t, k) => ({ t, n: k + 1, size: 1 }));
+  for (let k = 1; k < out.length; k++) if (tied(out[k - 1].t, out[k].t)) out[k].n = out[k - 1].n;
+  const count = {};
+  out.forEach(x => { count[x.n] = (count[x.n] || 0) + 1; });
+  out.forEach(x => { x.size = count[x.n]; });
+  return out;
+}
+
+// Finishing a task that has a Blueprint (bricks laid or steps planned) goes through a review first (F-019).
+function hasBlueprint(t) { return (t.bricks || []).length + (t.planned || []).length > 0; }
 
 // Fields to apply when the Urgency rating is saved — in the panel, triage or the Drift box (§4.5).
 // Any save restarts the urgency clock, even with the same value ("still accurate").

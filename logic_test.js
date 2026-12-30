@@ -12,7 +12,7 @@ const URG_WORDS = ['', 'Someday', 'Later', 'Soon', 'Now'];
 const SLIP_BADGE = (w) => 'Still “' + w + '”?';
 `;
 
-const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isHeavy, isDrifted, slipRatio, sortByMode, driftQueue, freshIdea, movedToday, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
+const L   = new Function(stubs + src + '\nreturn { calcScore, getTier, urgencyAgeLabel, ratedAgoPhrase, lastTouchedTs, fmtDuration, fmtAgo, isHeavy, isCantWait, withRanks, hasBlueprint, isDrifted, slipRatio, sortByMode, driftQueue, freshIdea, movedToday, rerateUrgency, nextUrgencyLog, MODES, TIERS, DAY_MS, URG_HORIZON };')();
 
 // storage.js loaded alongside logic.js (it needs calcScore / getTier). Only pure helpers are exercised.
 const S   = new Function(stubs + src + '\n' + storageSrc + '\nreturn { migrateTask, serializeTask, DROPPED_FIELDS, uid, isUuid };')();
@@ -265,6 +265,22 @@ assert('numeric legacy id is not a uuid',          !S.isUuid(1733150000000.123) 
 assert('migrateTask gives a legacy task a uuid',   S.isUuid(m1.id));
 const keepId = S.migrateTask({ ...legacy(), id: u1 });
 assert('migrateTask keeps an existing uuid',       keepId.id === u1);
+
+// ─── v27 step 1e: Can't wait, ties, Blueprint ───────────────────────────────
+console.log("\nCan't wait, ties, Blueprint");
+const rk = (i, u, s, x = {}) => makeTask({ i, u, s, sc: L.calcScore(i, u, s), urgencySetAt: now, createdAt: now, ...x });
+assert("Critical + Now + Heavy can't wait, at 63",      L.calcScore(4,4,1) === 63 && L.isCantWait(rk(4,4,1)));
+assert("Important + Now + Effortless (81) can wait",    !L.isCantWait(rk(3,4,4)));
+assert("a finished task never can't wait",              !L.isCantWait(rk(4,4,1,{ done:true })));
+const nums = (list, mode) => L.withRanks(L.sortByMode(list, mode, now), mode, now).map(x => x.n).join();
+assert('ties share a number: 1,2,2,2,5',                nums([rk(4,4,2), rk(3,4,3), rk(4,3,3), rk(3,4,3), rk(3,3,4)], 'balanced') === '1,2,2,2,5');
+assert('a tie can start at number 1',                   nums([rk(3,4,3), rk(4,3,3), rk(3,3,3)], 'balanced') === '1,1,3');
+assert('no ties: 1,2,3',                                nums([rk(4,4,4), rk(4,4,3), rk(3,3,3)], 'balanced') === '1,2,3');
+assert('in a mode, the sorting level must match too',   nums([rk(3,4,3), rk(4,3,3)], 'zone') === '1,2' && nums([rk(3,4,3), rk(4,3,3)], 'quick') === '1,1');
+assert('Stay ahead: overdue is ahead for a reason',     nums([rk(3,4,3,{ urgencySetAt: ago(3) }), rk(3,4,3)], 'zone') === '1,2');
+assert('Stay ahead: within the horizon, score decides', L.sortByMode([rk(2,3,2,{ urgencySetAt: ago(3) }), rk(4,3,4)], 'zone', now)[0].i === 4);
+assert('group size is known',                           L.withRanks([rk(3,4,3), rk(4,3,3)], 'balanced', now).every(x => x.size === 2));
+assert('Blueprint = bricks or planned steps',           L.hasBlueprint({ bricks:[{}] }) && L.hasBlueprint({ planned:[{}] }) && !L.hasBlueprint({ bricks:[], planned:[] }) && !L.hasBlueprint({}));
 
 // ─── Summary ─────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`);
