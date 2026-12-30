@@ -1,7 +1,7 @@
 // copy.js — all user-facing strings. No logic, no DOM. Edit here for copy reviews.
 // v27 — To Be Frank. Strings follow claude/podium-v27-spec.md.
 const APP_NAME    = 'To Be Frank';
-const APP_VERSION = 'v27 preview · step 2';
+const APP_VERSION = 'v27 preview · step 2b';
 
 // ─── AXIS LABELS ─────────────────────────────────────────────────────────────
 const IMP_WORDS  = ['', 'Trivial', 'Useful', 'Important', 'Critical'];
@@ -101,7 +101,12 @@ const RATED_AGO        = (word, ago) => `You rated this “${word}” ${ago}`;
 const RATED_AGO_SHORT  = (word, ago) => `Rated “${word}” ${ago}`;
 // Running session
 const SESSION_KICKER = 'You’re on it';
-const SESSION_PAUSE  = 'Pause', SESSION_RESUME = 'Resume', SESSION_STOP = 'Stop', SESSION_OPEN = 'Open task';
+const SESSION_PAUSED = 'Paused';
+const SESSION_PAUSE  = 'Pause', SESSION_RESUME = 'Resume', SESSION_STOP = 'Stop';
+const SESSION_STOP_CLOCK = 'Stop the clock';          // on number 1 and on the task page
+const SESSION_CHIP   = 'On it';                       // on a row
+const SESSION_ARIA   = 'Clock';
+const SESSION_OPEN   = (name) => `Open ${name}`;
 
 // ─── Empty list ──────────────────────────────────────────────────────────────
 const EMPTY_TITLE = 'Nothing left to carry.';
@@ -126,7 +131,7 @@ const SEARCH_NONE  = (q) => `Nothing matches “${q}”.`;
 // ═══ A FRESH LOOK (old Drift box) ═══════════════════════════════════════════════════════════════
 const DB_QUESTION    = 'How urgent is it now?';
 const DB_DONE        = 'Already finished';
-const DB_LET_GO      = 'Let it go';
+const DB_LET_GO      = 'Let it go (delete)';
 const DB_COMING_UP   = 'Coming up';
 const DB_SEE_ALL     = (n) => `See all ${n}`;
 const DB_SEE_LESS    = 'Hide list';
@@ -135,13 +140,13 @@ const DB_END_TITLE   = 'Your list is yours again.';
 const DB_END_SUB     = 'Every rating is up to date.';
 const DB_CLOSE       = 'Close';
 const REASON_DRIFTED = 'You set this aside for someday';
-const UNDO_LET_GO    = (name) => `Let go of "${name.length > 40 ? name.slice(0, 38) + '…' : name}"`;
+const UNDO_LET_GO    = (name) => `Deleted: ${name.length > 40 ? name.slice(0, 38) + '…' : name}`;
 
 // ═══ QUICK CAPTURE ═══════════════════════════════════════════════════════════
 const CAP_LABEL    = 'What’s on your mind?';
 const CAP_PH       = 'Type it, let it go';
 const CAP_SAVE     = 'Save for later';
-const CAP_RATE     = 'Rate now';
+const CAP_RATE     = 'Rate now', CAP_RATE_KEYS = 'Shift + Enter';
 const CAP_CLOSE    = 'Close';
 const CAP_SAVED    = 'Saved to New';
 
@@ -158,7 +163,7 @@ const RATE_BACK    = 'Back';
 const SCORE_LABEL  = 'Score';
 const RANK_N       = (n) => `#${n}`;
 const RANK_OF      = (total) => `of ${total}`;
-const LET_GO       = 'Let it go';
+const LET_GO       = 'Let it go (delete)';
 // Where it lands
 const LAND_TITLE   = (n, total) => `#${n} of ${total}.`;
 const LAND_LINE    = (index) =>
@@ -178,7 +183,6 @@ const PLAN_HINT    = 'Tap a step to start it. Tick it if it’s behind you.';
 const PLAN_FIRST   = 'Plan a first step', PLAN_MORE = 'Plan another step';
 const PLAN_COUNT   = (planned, ticked) => [planned ? `${planned} to go` : '', ticked ? `${ticked} ticked` : ''].filter(Boolean).join(', ');
 const DAY_TODAY    = 'Today', DAY_YESTERDAY = 'Yesterday';
-const SESSION_BACK = 'Back to the clock';
 
 // ─── Timer ("I'm on it" → session) ───────────────────────────────────────────
 const TIMER_BRICK_TITLE = 'Time’s up. What did you just do?';
@@ -191,6 +195,7 @@ const TIMER_BRICK_BTN   = 'Add it';
 const TIMER_PARK_BTN    = 'Save it';
 const TIMER_SKIP_BTN    = 'Skip';
 const TIMER_RESUME_BTN  = 'Keep going';
+const STEP_ADDED        = 'Added to the Blueprint';
 
 // ═══ COMPLETION ══════════════════════════════════════════════════════════════
 

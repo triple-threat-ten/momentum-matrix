@@ -72,7 +72,7 @@ const allReferencedIds = new Set([...gCalls, ...getByIdCalls, ...queriedIds]);
 const DYNAMIC_PREFIXES = [];
 const KNOWN_FALSE_POSITIVES = new Set([
   // Edit fields built while they are used: a step's text, a task's name (v27 step 2)
-  'stepInput', 'taskNameInput',
+  'stepInput', 'nameInput',
 ]);
 
 // ─── Run checks ──────────────────────────────────────────────────────────────
@@ -152,6 +152,8 @@ const REMOVED_IDS = [
   'overlay', 'panel', 'panelHandle', 'panelTriageBar', 'panelMenuWrap', 'btnPanelClose', 'btnPanelStart', 'btnPanelDone', 'btnPanelCreate',
   'pNameInput', 'pNote', 'pTier', 'pNudge', 'pOrbNum', 'pBrickList', 'pBrickCta', 'pPlanned', 'pScoreBar', 'pFormulaHint', 'pSegWrap',
   'eImp', 'eUrg', 'eSim', 'btnApplyScore', 'pfIdle', 'pfPicking', 'pfRunning', 'pfCreate', 'pfCountdown', 'captureWrap', 'rvInput',
+  // v27 step 2b — the session card on Home (the clock bar replaces it)
+  'haloSessionCard', 'hscKicker', 'hscTask', 'hmtCountdown', 'hscBtnPause', 'hmtStop', 'hmtOpen', 'taskNameInput',
   'modeCards', 'modeBar', 'fireBanner', 'nextCards', 'listSection', 'ctxFoot', 'btnSheetSearch',
 ];
 const zombies = REMOVED_IDS.filter(id => {

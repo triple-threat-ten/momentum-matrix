@@ -14,6 +14,15 @@
 <body>
 <div class="app">
 
+<!-- THE CLOCK — one place on every screen while a session runs. Number 1 stays the real number 1. -->
+<div class="clock hidden" id="clockBar" role="region">
+  <div class="clock-in">
+    <button class="clock-open" id="btnClockOpen"><b id="clockTime">25:00</b><span class="clock-say"><small id="clockKicker"></small><span id="clockTask"></span></span></button>
+    <button class="clock-btn" id="btnClockPause"></button>
+    <button class="clock-btn clock-stop" id="btnClockStop"></button>
+  </div>
+</div>
+
 <div class="home" id="home">
   <header>
     <div class="hd">
@@ -74,19 +83,6 @@
     <div class="home-grid">
       <div class="home-lead">
         <div id="cantWait"></div>
-        <!-- Running session: takes number 1's place until Stop (full-screen clock: v27 step 3) -->
-        <section class="lead lead-session" id="haloSessionCard" style="display:none">
-          <div class="lead-body">
-            <p class="lead-kicker" id="hscKicker"></p>
-            <h2 class="lead-name" id="hscTask"></h2>
-            <div class="hsc-countdown" id="hmtCountdown">25:00</div>
-            <div class="lead-actions">
-              <button class="lead-go" id="hscBtnPause"></button>
-              <button class="lead-alt" id="hmtStop"></button>
-              <button class="lead-alt" id="hmtOpen"></button>
-            </div>
-          </div>
-        </section>
         <div id="heroSlot"></div>
       </div>
       <div class="home-rest">
@@ -110,7 +106,7 @@
       </div>
       <div class="cap-go">
         <button class="cap-save" id="btnCaptureInbox"><span id="capSaveLabel"></span><kbd aria-hidden="true">Enter</kbd></button>
-        <button class="cap-rate" id="btnCaptureRate"></button>
+        <button class="cap-rate" id="btnCaptureRate"><span id="capRateLabel"></span><kbd aria-hidden="true" id="capRateKeys"></kbd></button>
       </div>
     </div>
   </div>

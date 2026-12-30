@@ -141,6 +141,7 @@ function syncLayers() {
   LAYERS.forEach((id, k) => { g(id).inert = k < top; });
   if (isOpen('welcome')) g('home').inert = true;
   document.body.classList.toggle('has-page', isOpen('taskScreen'));
+  g('btnClockOpen').disabled = LAYERS.slice(3).some(isOpen);   // something is being typed, rated or reviewed on top
 }
 function showPage(id) { g(id).classList.remove('hidden'); g(id).scrollTop = 0; syncLayers(); }
 function hidePage(id) { g(id).classList.add('hidden'); syncLayers(); }
@@ -156,6 +157,33 @@ function fitSize(probe, { width, height, max, min }) {
   let lo = min, hi = max;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
   return lo;
+}
+
+// A task's name with its pencil, and the field that replaces it. Enter or leaving saves, Esc cancels, an empty name keeps the old one.
+function nameHtml(name) {
+  const cut = name.lastIndexOf(' ') + 1;   // the pencil stays with the last word
+  return `${esc(name.slice(0, cut))}<span class="${name.length - cut < 20 ? 'last' : ''}">${esc(name.slice(cut))}<svg class="pencil" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l1-4L14 3l3 3L7 16z"/></svg></span>`;
+}
+const nameButton = (name, action) => `<button data-action="${action}" aria-label="${TASK_RENAME}: ${esc(name)}">${nameHtml(name)}</button>`;
+function editName(box, name, onEnd) {
+  box.innerHTML = `<textarea id="nameInput" rows="1" aria-label="${TASK_NAME}" spellcheck="false" enterkeyhint="done">${esc(name)}</textarea>`;
+  const el = g('nameInput');
+  const grow = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+  let over = false;
+  const end = keep => {
+    if (over) return; over = true;
+    const typed = el.value.replace(/\s+/g, ' ').trim(), hadFocus = typingIn('nameInput');
+    el.id = '';                      // the field is no longer the one being typed in
+    onEnd(keep && typed ? typed : name);
+    if (hadFocus) box.querySelector('button')?.focus({ preventScroll: true });
+  };
+  el.addEventListener('input', grow);
+  el.addEventListener('blur', () => end(true));
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  { e.preventDefault(); end(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
+  });
+  el.focus(); el.setSelectionRange(el.value.length, el.value.length); grow();
 }
 
 // ─── THE THREE QUESTIONS ─────────────────────────────────────────────────────
@@ -212,7 +240,7 @@ const rateDraft   = () => ({ id: 'new', i: rate.i, u: rate.u, s: rate.s, sc: cal
 function openRate(item, queue = [], total = 1) {
   rate = { name: item.name, note: item.note || '', itemId: item.itemId || null, capturedAt: item.capturedAt || null,
            queue, total, i: 0, u: 0, s: 0, step: ratedBefore() ? null : 0 };
-  g('rateName').textContent = g('rateGhost').textContent = rate.name;
+  showRateName();
   g('rateMore').classList.toggle('hidden', !rate.itemId);
   g('btnRateSkip').classList.toggle('hidden', total < 2);
   g('rateScreen').classList.add('is-still');   // no animation while the screen opens
@@ -220,6 +248,21 @@ function openRate(item, queue = [], total = 1) {
   renderRate();
   focusAxis();
   requestAnimationFrame(() => requestAnimationFrame(() => g('rateScreen').classList.remove('is-still')));
+}
+function showRateName() {
+  g('rateName').innerHTML = nameButton(rate.name, 'rate-rename');
+  g('rateGhost').innerHTML = nameHtml(rate.name);
+}
+function renameRate() {
+  g('rateHero').classList.add('is-naming');
+  editName(g('rateName'), rate.name, name => {
+    g('rateHero').classList.remove('is-naming');
+    if (!rate) return;
+    rate.name = name;
+    if (!rate.itemId) quickInput.value = name;            // going back finds the corrected words
+    else { const x = inbox.find(i => i.id === rate.itemId); if (x && x.name !== name) { x.name = name; save(); } }
+    showRateName(); renderRate();
+  });
 }
 function closeRate() {
   if (!rate) return;
@@ -271,7 +314,7 @@ function placeName() {
   const ghost = g('rateGhost');
   ghost.style.fontWeight = weight;
   const room = Math.max(66, H - 266);                              // phone: from Now to Someday
-  const full = fitSize(ghost, desk ? { width: Math.min(800, W - 210), height: 150, max: 88, min: 24 }
+  const full = fitSize(ghost, desk ? { width: W - 190, height: 230, max: 88, min: 24 }
                                    : { width: W - 124, height: Math.max(56, H - edge - room - 56), max: 84, min: 16 });
   ghost.style.fontSize = full + 'px';
   const span = desk ? H - edge - Math.max(84, ghost.offsetHeight) - 34 : room;
@@ -390,6 +433,7 @@ let tune       = null;   // rating open: { touched, base, last }
 
 function openTask(id, { rating = false } = {}) {
   const t = byId(id); if (!t || t.done) return;
+  if (activeId && activeId !== id) closeTask();   // from the clock, while another task is open
   if (!t.views) t.views = []; t.views.push(Date.now());
   if (activeId !== id) { activeId = id; taskAsk = false; tune = null; wall = { edit: null, open: null }; g('planInput').value = ''; }
   if (!isOpen('taskScreen')) taskOpener = document.activeElement;
@@ -420,10 +464,7 @@ function renderTask() {
   if (!t || t.done) return closeTask();      // finished or removed, here or on another device
   const { n, total } = rankOf(t, tasks);
   g('taskRank').textContent = isDrifted(t) ? TASK_SOMEDAY : `${RANK_N(n)} ${RANK_OF(total)}`;
-  if (!typingIn('taskNameInput')) {
-    const cut = t.name.lastIndexOf(' ') + 1;   // the pencil stays with the last word
-    g('taskName').innerHTML = `<button data-action="task-rename" aria-label="${TASK_RENAME}: ${esc(t.name)}">${esc(t.name.slice(0, cut))}<span class="${t.name.length - cut < 20 ? 'last' : ''}">${esc(t.name.slice(cut))}<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l1-4L14 3l3 3L7 16z"/></svg></span></button>`;
-  }
+  if (!typingIn('nameInput')) g('taskName').innerHTML = nameButton(t.name, 'task-rename');
   // Rating: three words, or the three questions in the same card
   const open = !!tune;
   g('taskRating').classList.toggle('is-open', open);
@@ -454,7 +495,7 @@ function renderTaskGo(t) {
   const running = timerTaskId === t.id;
   g('taskGo').innerHTML = taskAsk
     ? `${timesHtml('')}<button class="lead-cancel" data-action="task-ask-cancel">${PICKER_CANCEL}</button>`
-    : `<button class="task-main" data-action="${running ? 'task-clock' : 'task-start'}">${running ? SESSION_BACK : HERO_CTA}</button>
+    : `<button class="task-main${running ? ' is-clock' : ''}" data-action="${running ? 'timer-stop' : 'task-start'}">${running ? SESSION_STOP_CLOCK : HERO_CTA}</button>
        <button class="task-done" data-action="task-finish">${HERO_DONE}</button>`;
   g('taskGo').classList.toggle('is-asking', taskAsk);
 }
@@ -487,28 +528,12 @@ function fitTask() {
   if (!fits(lo)) name.style.overflowWrap = 'anywhere';
 }
 
-// ── Name: Enter or leaving the field saves, Esc cancels, an empty name keeps the old one ──
 function startRename() {
   const t = byId(activeId); if (!t) return;
-  g('taskName').innerHTML = `<textarea id="taskNameInput" rows="1" aria-label="${TASK_NAME}" spellcheck="false" enterkeyhint="done">${esc(t.name)}</textarea>`;
-  const el = g('taskNameInput');
-  const grow = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
-  let over = false;
-  const end = keep => {
-    if (over) return; over = true;
-    const name = el.value.replace(/\s+/g, ' ').trim(), hadFocus = typingIn('taskNameInput');
-    if (keep && name && name !== t.name) { const x = byId(t.id); if (x) commitTask(() => { x.name = name; }); }
-    el.id = '';                      // the field is no longer the one being typed in
+  editName(g('taskName'), t.name, name => {
+    const x = byId(t.id); if (x && name !== x.name) commitTask(() => { x.name = name; });
     render();
-    if (hadFocus && activeId) g('taskName').querySelector('button')?.focus({ preventScroll: true });
-  };
-  el.addEventListener('input', grow);
-  el.addEventListener('blur', () => end(true));
-  el.addEventListener('keydown', e => {
-    if (e.key === 'Enter')  { e.preventDefault(); end(true); }
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
   });
-  el.focus(); el.setSelectionRange(el.value.length, el.value.length); grow();
 }
 
 function commitNote() {
@@ -660,12 +685,16 @@ function planStep() {
   el.focus({ preventScroll: true });
 }
 
-// What the end of a session adds: a step already ticked (wrap-up screens: step 3)
+// What the end of a session adds: a step already ticked (wrap-up screens: step 3). It never moves you to another screen.
 function addBrick(id, text) {
   const t = byId(id); if (!t || !text?.trim()) return;
-  commitTask(() => t.bricks.push(newBrick(text.trim())));
+  const step = newBrick(text.trim());
+  commitTask(() => t.bricks.push(step));
   render();
-  openTask(id);
+  showUndoToast(STEP_ADDED, () => {
+    const x = byId(id); if (!x) return;
+    commitTask(() => { x.bricks = x.bricks.filter(b => b.id !== step.id); }); render();
+  });
 }
 
 // ─── TIMER ENGINE ────────────────────────────────────────────────────────────
@@ -783,10 +812,7 @@ function timerPauseToggle() {
     clearInterval(timerTick); timerTick = null;
   }
   timerSave();
-  paintPause();
-}
-function paintPause() {
-  g('hscBtnPause').textContent = timerPaused ? SESSION_RESUME : SESSION_PAUSE;
+  paintClock();
 }
 
 // Stop with park prompt
@@ -811,26 +837,26 @@ function timerRenderCountdown(remainingMs) {
   const secs = Math.max(0, Math.ceil(remainingMs / 1000));
   const m = Math.floor(secs / 60), s = secs % 60;
   const label = String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
-  // Session card big countdown
-  const hmc = g('hmtCountdown'); if (hmc) hmc.textContent = label;
+  g('clockTime').textContent = label;
 }
 
-// Sync all surfaces to current timer state
+// The clock bar: same place on every screen, above whatever is open
+function paintClock() {
+  const task = timerTaskId !== null ? byId(timerTaskId) : null;
+  g('clockBar').classList.toggle('hidden', !task);
+  document.body.classList.toggle('has-clock', !!task);
+  if (!task) return;
+  g('clockBar').classList.toggle('is-paused', timerPaused);
+  g('clockKicker').textContent = timerPaused ? SESSION_PAUSED : SESSION_KICKER;
+  g('clockTask').textContent = task.name;
+  g('btnClockOpen').setAttribute('aria-label', SESSION_OPEN(task.name));
+  g('btnClockPause').textContent = timerPaused ? SESSION_RESUME : SESSION_PAUSE;
+}
 function timerSyncAll() {
-  const running = timerTaskId !== null;
-  const task = running ? byId(timerTaskId) : null;
-
-  // Session card replaces the #1 card while a block runs (spec §5.6)
-  const sessionCard = g('haloSessionCard');
-  if (sessionCard) sessionCard.style.display = running ? '' : 'none';
-  paintPause();
-
-  if (running && task) {
-    const ht = g('hscTask'); if (ht) ht.textContent = task.name;
-    if (timerEndsAt) timerRenderCountdown(timerEndsAt - Date.now());
-  }
-
+  paintClock();
+  if (timerTaskId !== null && timerEndsAt) timerRenderCountdown(timerPaused ? timerPauseLeft : timerEndsAt - Date.now());
   render();
+  fitScreen(); fitCapture();
 }
 
 function timerShowPrompt(taskId, type) {
@@ -1114,6 +1140,7 @@ function runUndo()       { const fn = undoFn; hideUndoToast(); if (fn) fn(); }
 // Re-rendering replaces buttons: keepFocus gives the focus back to the same one
 function render() { keepFocus(_render); }
 function _render() {
+  paintClock();
   renderTidy();
   renderMain();
   if (activeId) renderTask();
@@ -1177,6 +1204,7 @@ function saidHtml(t) {
 
 // Desktop: the badge opens the rating. Phone: the whole row opens the task, so it is only a label.
 function slipBadgeHtml(t) {
+  if (t.id === timerTaskId) return `<span class="still on-it">${SESSION_CHIP}</span>`;
   const label = urgencyAgeLabel(t); if (!label) return '';
   return DESK_MQ.matches
     ? `<button class="still" data-action="open-rating" data-id="${t.id}" title="${esc(SLIP_BADGE_TITLE)}">${esc(label)}</button>`
@@ -1235,14 +1263,14 @@ function leadHtml(t) {
        </div>
        <button class="lead-cancel" data-action="hero-pick-cancel">${PICKER_CANCEL}</button>`
     : `<div class="lead-actions">
-         <button class="lead-go" data-action="hero-start" data-id="${t.id}">${HERO_CTA}</button>
+         ${t.id === timerTaskId ? `<button class="lead-go is-clock" data-action="timer-stop">${SESSION_STOP_CLOCK}</button>` : `<button class="lead-go" data-action="hero-start" data-id="${t.id}">${HERO_CTA}</button>`}
          ${DESK_MQ.matches ? `<button class="lead-alt" data-action="toggle-done" data-id="${t.id}" aria-label="${MARK_DONE}: ${esc(t.name)}">${TICK_SVG}${HERO_DONE}</button>` : ''}
        </div>`;
   return `<section class="lead" data-task-id="${t.id}">
     <div class="lead-body">
       <div class="lead-head"><h1 class="lead-name"><button data-action="open-task" data-id="${t.id}">${esc(t.name)}</button></h1>${scoreHtml(t, 'lead-score')}</div>
       ${movedToday(t) ? `<p class="lead-moved">${MOVED_TODAY}</p>` : ''}
-      <p class="lead-said">${saidHtml(t)}${slipBadgeHtml(t)}</p>
+      <p class="lead-said">${saidHtml(t)}${t.id === timerTaskId ? '' : slipBadgeHtml(t)}</p>
       ${actions}
     </div>
     ${DESK_MQ.matches ? blueprintHtml(t) : bricks.length ? `<div class="lead-bricks" role="img" aria-label="${BRICKS_ARIA(bricks.length)}">${
@@ -1291,10 +1319,7 @@ function rowsHtml(list, where, leadRank) {
 function renderMain() { keepFocus(_renderMain); }
 function _renderMain() {
   const ranked  = withRanks(sortByMode(listTasks(), currentMode), currentMode);
-  const running = timerTaskId !== null;
-  // While a session runs, its task takes number 1's place; the others keep their own number
-  const leadId = running ? timerTaskId : ranked[0]?.t.id;
-  const lead   = byId(leadId);
+  const leadId = ranked[0]?.t.id, lead = byId(leadId);
   const rest   = ranked.filter(x => x.t.id !== leadId).slice(0, HOME_MAX - 1);
   const seen   = new Set([leadId, ...rest.map(x => x.t.id)]);
   const further = ranked.filter(x => !seen.has(x.t.id));
@@ -1302,7 +1327,7 @@ function _renderMain() {
 
   renderModes();
   renderCantWait(further.map(x => x.t));
-  g('heroSlot').innerHTML = running ? '' : ranked.length ? leadHtml(ranked[0].t) : emptyHtml();
+  g('heroSlot').innerHTML = ranked.length ? leadHtml(ranked[0].t) : emptyHtml();
   g('homeRows').innerHTML = rowsHtml(rest, 'home', ranked.find(x => x.t.id === leadId)?.n);
 
   const heavies = [lead, ...rest.map(x => x.t)].filter(t => t && isHeavy(t)).length;
@@ -1318,10 +1343,10 @@ function _renderMain() {
 
 // Long names shrink to fit instead of breaking the screen: largest size that fits the block.
 function fitLead() {
-  const el = document.querySelector(timerTaskId !== null ? '#haloSessionCard .lead-name' : '#heroSlot .lead-name');
+  const el = document.querySelector('#heroSlot .lead-name');
   if (!el) return;
-  const body = el.closest('.lead-body'), desk = DESK_MQ.matches, session = timerTaskId !== null;
-  const maxH = desk ? (session ? 200 : 330) : (session ? 110 : 200);
+  const body = el.closest('.lead-body'), desk = DESK_MQ.matches;
+  const maxH = desk ? 330 : 200;
   const pad = parseFloat(getComputedStyle(body).paddingBottom);
   const roomLeft = () => body.offsetTop + body.offsetHeight - pad - (body.lastElementChild.offsetTop + body.lastElementChild.offsetHeight);
   const fits = px => {
@@ -1329,7 +1354,7 @@ function fitLead() {
     return el.scrollWidth <= el.clientWidth && el.offsetHeight <= maxH && (!desk || roomLeft() >= 0);
   };
   el.style.overflowWrap = 'normal';
-  let lo = desk ? 28 : 20, hi = session ? (desk ? 60 : 36) : (desk ? 76 : 46);
+  let lo = desk ? 28 : 20, hi = desk ? 76 : 46;
   if (!fits(hi)) {
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
     if (!fits(lo)) el.style.overflowWrap = 'anywhere';
@@ -1505,10 +1530,10 @@ document.addEventListener('click', e => {
     case 'st-edit': case 'st-add': case 'st-open': case 'st-save': case 'st-cancel': case 'st-tick': case 'st-untick': case 'st-drop': case 'st-remove':
       e.stopPropagation(); wallAct(action, id); break;
     case 'task-rename':      startRename();                                 break;
+    case 'rate-rename':      renameRate();                                  break;
     case 'task-start':       taskAsk = true; renderTask(); g('taskGo').querySelector('.times button').focus(); break;
     case 'task-ask-cancel':  taskAsk = false; renderTask(); g('taskGo').querySelector('button').focus();       break;
     case 'task-time':        taskStart(+el.dataset.mins, id);               break;
-    case 'task-clock':       closeTask(); closeAll();                       break;
     case 'task-finish':      finishTask(activeId, 'panel');                 break;
     case 'select-search':    selectSearchResult(id);                        break;
     case 'open-trophy':      openTrophy(id);                                break;
@@ -1693,10 +1718,10 @@ g('trophyOverlay').addEventListener('click', maybeTrophyClose);
 g('btnTrophyClose').addEventListener('click', closeTrophy);
 g('btnTrophyReopen').addEventListener('click', reopenFromTrophy);
 
-// Mini indicator
-g('hmtOpen').addEventListener('click', () => { if (timerTaskId) openTask(timerTaskId); });
-g('hmtStop').addEventListener('click', () => timerStop(false));
-g('hscBtnPause').addEventListener('click', timerPauseToggle);
+// Clock bar
+g('btnClockOpen').addEventListener('click', () => { if (timerTaskId) openTask(timerTaskId); });
+g('btnClockPause').addEventListener('click', timerPauseToggle);
+g('btnClockStop').addEventListener('click', () => timerStop(false));
 
 } catch(err) { console.error('[MM] Listener setup failed:', err); }
 
@@ -1756,7 +1781,7 @@ g('captureRow').addEventListener('mousedown', e => { if (e.target === g('capture
 // Phone: stay above the keyboard, which covers the page instead of shrinking it
 function fitCapture() {
   const vv = window.visualViewport, box = g('captureBox'), phone = !DESK_MQ.matches && vv;
-  box.style.height = phone ? vv.height + 'px' : ''; box.style.transform = phone ? `translateY(${vv.offsetTop}px)` : '';
+  box.style.height = phone ? vv.height - g('clockBar').offsetHeight + 'px' : ''; box.style.transform = phone ? `translateY(${vv.offsetTop}px)` : '';
   if (captureOpen) paintCapture();
 }
 window.visualViewport?.addEventListener('resize', fitCapture);
@@ -1772,10 +1797,10 @@ DESK_MQ.addEventListener('change', () => { render(); fitScreen(); fitCapture(); 
 const put = (id, text) => { g(id).textContent = text; };
 put('tidyLabel', TIDY_LABEL); put('addLabel', NEW_TASK); put('appVersion', `${APP_NAME} ${APP_VERSION}`);
 put('allTitle', ALL_TITLE); put('allBackLabel', ALL_BACK); put('allTasksTitle', ALL_TASKS); put('btnSearch', SEARCH_OPEN);
-put('hscKicker', SESSION_KICKER); put('hmtStop', SESSION_STOP); put('hmtOpen', SESSION_OPEN);
+put('btnClockStop', SESSION_STOP); g('clockBar').setAttribute('aria-label', SESSION_ARIA);
 g('btnAdd').setAttribute('aria-label', NEW_TASK);
 g('searchInput').placeholder = SEARCH_HINT;
-put('capLabel', CAP_LABEL); put('capSaveLabel', CAP_SAVE); put('btnCaptureRate', CAP_RATE);
+put('capLabel', CAP_LABEL); put('capSaveLabel', CAP_SAVE); put('capRateLabel', CAP_RATE); put('capRateKeys', CAP_RATE_KEYS);
 quickInput.placeholder = CAP_PH; g('btnCaptureClose').setAttribute('aria-label', CAP_CLOSE);
 put('btnRateSkip', RATE_SKIP); put('btnRateLetGo', LET_GO); put('btnLandOk', LAND_OK); put('btnTaskLetGo', LET_GO);
 put('taskRateTitle', TASK_RATING); put('taskNoteLabel', TASK_NOTE); put('btnPlanAdd', STEP_ADD);
